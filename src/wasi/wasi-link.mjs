@@ -10,7 +10,9 @@
 //   2. wasm-ld links them with the objects, the standard-library archives of
 //      the Node runtime, the edge runtime's three archives and its
 //      single-threaded Emscripten system libraries. Lasm.JS's JavaScript glue
-//      object is replaced by the WASI host.
+//      object is replaced by the WASI host, and the Node build's initializer
+//      wrappers by their compact form (src/edge/edge-initializers.mjs), as in
+//      the edge link.
 //   3. lower-atomics.mjs turns the archives' atomics into plain memory
 //      instructions (one thread, unshared memory).
 //   4. wasm-opt strips exception handling (a C++ throw ends the program, see
@@ -18,7 +20,7 @@
 //
 // The tools are the managed link toolchain's (clang, wasm-ld, llvm-nm,
 // wasm-opt): no Emscripten SDK, Python or WASI SDK.
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +28,7 @@ import { executableName } from '../platform.mjs';
 import { fastlyGlueSource, wasiHttpGlueSource, glueLinkFlags } from '../lasm-library.mjs';
 import { emscriptenResponseFile } from '../link-driver/link.mjs';
 import { linkEvidenceDirectory, saveLinkEvidence, testUnoptimized } from '../test-switches.mjs';
+import { compactInitializerWrappers } from '../edge/edge-initializers.mjs';
 import { lowerAtomics, moduleImports, keepExports } from './lower-atomics.mjs';
 import { componentize, httpHandlerExport } from './wasi-component.mjs';
 import { targetStampObject, targetStampSource } from '../target-stamp.mjs';
@@ -34,7 +37,8 @@ import { mimallocSettings, mimallocSources, mimallocClangArguments, mimallocUnit
 const here = fileURLToPath(new URL('./', import.meta.url));
 export const wasiSources = ['lasm_wasi.c', 'lasm_wasi_libc.c', 'lasm_wasi_http.c', 'lasm_wasi.h', 'wasi-link.mjs', 'lower-atomics.mjs',
   'wasi-component.mjs', 'component/proxy-template.wasm', 'lasm_wasi_http_imports.h', '../../library/c/lasm_fastly.c',
-  '../../library/c/lasm_wasi_http_bindings.c', ...mimallocSources.map(file => `../mimalloc/${file}`)];
+  '../../library/c/lasm_wasi_http_bindings.c', '../edge/edge-initializers.mjs', '../glue/glue.mjs', '../glue/lasm-glue.wasm',
+  ...mimallocSources.map(file => `../mimalloc/${file}`)];
 
 /** Link settings per WASI target, part of the program's cache identity. The
  * C shadow stack holds Lean's address-taken locals; recursion depth is
@@ -149,6 +153,19 @@ export function linkWasiProgram({ toolchain, nodeRuntime, edge, linkWork, out, t
     run('clang', ['-target', 'wasm64-unknown-emscripten', `--sysroot=${sysroot}`, '-O2', '-DNDEBUG', '-ffunction-sections', '-fdata-sections',
       '-c', source, '-o', object]);
     inputs[nodeStamp] = object;
+  }
+  // The Node build's initializer wrappers call each other in chains, thousands of them for a program
+  // that keeps a handful of initializers: one object without the chains takes their place.
+  const planFile = join(linkWork, 'initialization-plan.json'), wrappers = /[\\/]initializers-\d+\.o$/;
+  const firstWrapper = inputs.findIndex(arg => wrappers.test(arg));
+  if (firstWrapper >= 0 && existsSync(planFile)) {
+    const source = join(out, 'initializers-compact.c'), object = join(out, 'initializers-compact.o');
+    writeFileSync(source, compactInitializerWrappers(JSON.parse(readFileSync(planFile, 'utf8'))));
+    run('clang', ['-target', 'wasm64-unknown-emscripten', `--sysroot=${sysroot}`, '-Xclang', '-iwithsysroot/include/compat',
+      '-O2', '-DNDEBUG', '-DLEAN_EMSCRIPTEN', '-ffunction-sections', '-fdata-sections',
+      '-I', join(nodeRuntime.directory, 'include'), '-c', source, '-o', object]);
+    inputs[firstWrapper] = object;
+    inputs.splice(0, inputs.length, ...inputs.filter(arg => !wrappers.test(arg)));
   }
   const archive = name => edge.libraries[`lib${name}.a`] ?? join(nodeRuntime.directory, 'lib', `lib${name}.a`);
   const libraries = nodeRuntime.manifest.libraries.map(file => file.replace(/^lib\/lib(.+)\.a$/, '$1'))

@@ -637,7 +637,7 @@ async function linkApplicationOnce({ sources, sdk, runtime, work, dist, leanVers
       } });
     if (plan?.skipped.length && !plan.shared.length) {
       // The plan itself, for links that regenerate the wrappers from it (the
-      // edge and browser link's compact form: src/edge/edge-initializers.mjs).
+      // edge, browser and WASI links' compact form: src/edge/edge-initializers.mjs).
       const inPlan = new Set(plan.closure);
       await writeFile(join(work, 'initialization-plan.json'), JSON.stringify({ schema: 1, closure: plan.closure, keep: [...plan.keep],
         calls: Object.fromEntries(plan.closure.map(name => [name, plan.units.get(name).calls.filter(call => inPlan.has(call))])) }) + '\n');

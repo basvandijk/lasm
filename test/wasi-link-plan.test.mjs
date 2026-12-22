@@ -1,15 +1,17 @@
 // The WASI link plan (src/wasi/wasi-link.mjs linkWasiProgram) with a stand-in
 // toolchain (test/fixtures/link-stand-ins): which sources clang compiles and
-// how, which objects and archives wasm-ld links with which flags, the atomics
-// lowering and export trimming, wasm-opt's passes, the import check and the
-// wasi-http component. The real link is checked by .github/workflows/wasi.yml.
+// how, which objects and archives wasm-ld links with which flags, the compact
+// initializer wrappers, the atomics lowering and export trimming, wasm-opt's
+// passes, the import check and the wasi-http component. The real link is
+// checked by .github/workflows/wasi.yml.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
-import { dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, join, relative, sep } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { linkWasiProgram, wasiLinkSettings, wasiSources, allowedImportModules, checkWasiModule } from '../src/wasi/wasi-link.mjs';
+import { compactInitializerWrappers } from '../src/edge/edge-initializers.mjs';
 import { mimallocSources, mimallocVendored, mimallocFlags } from '../src/mimalloc/mimalloc.mjs';
 import { moduleImports } from '../src/wasi/lower-atomics.mjs';
 import { extractCore } from '../src/wasi/wasi-component.mjs';
@@ -267,7 +269,8 @@ test('WASI targets: settings, the sources of the cache identity, and the host in
   // Every file the WASI link reads is part of the program's cache identity.
   assert.deepEqual(wasiSources, ['lasm_wasi.c', 'lasm_wasi_libc.c', 'lasm_wasi_http.c', 'lasm_wasi.h', 'wasi-link.mjs', 'lower-atomics.mjs',
     'wasi-component.mjs', 'component/proxy-template.wasm', 'lasm_wasi_http_imports.h', '../../library/c/lasm_fastly.c',
-    '../../library/c/lasm_wasi_http_bindings.c', ...['mimalloc.mjs', 'lasm_mimalloc.c', ...mimallocVendored].map(file => `../mimalloc/${file}`)]);
+    '../../library/c/lasm_wasi_http_bindings.c', '../edge/edge-initializers.mjs', '../glue/glue.mjs', '../glue/lasm-glue.wasm',
+    ...['mimalloc.mjs', 'lasm_mimalloc.c', ...mimallocVendored].map(file => `../mimalloc/${file}`)]);
   assert.deepEqual(mimallocSources, ['mimalloc.mjs', 'lasm_mimalloc.c', ...mimallocVendored]);
   // Every file lasm_mimalloc.c and prim.c include, and mimalloc's licence: exactly the vendored files.
   const shared = fileURLToPath(new URL('../src/mimalloc/', import.meta.url));
@@ -329,4 +332,31 @@ test('Lasm.target: the Node build\'s stamp is replaced by one compiled for the W
   const [args] = f.tools.calls('wasm-ld');
   assert.ok(!args.includes(nodeStamp), 'the Node build\'s stamp is not linked');
   assert.equal(args.indexOf(stamp), args.indexOf(f.objects.second) + 1, 'at the Node stamp\'s place');
+});
+
+test('the Node build\'s initializer wrappers are replaced by their compact form, at the first one\'s place', { skip: !posix }, () => {
+  const plan = { schema: 1, closure: ['initialize_Main', 'initialize_Init'], keep: ['initialize_Main'], calls: { initialize_Main: ['initialize_Init'], initialize_Init: [] } };
+  const link = (target, { planned = true, wrappers = ['initializers-0.o', 'initializers-1.o', 'initializers-12.o'] } = {}) => {
+    // Another object between the wrappers, and names that are not a wrapper object's.
+    const names = [wrappers[0], 'module-2.o', ...wrappers.slice(1), 'initializers-probe-0-1.o', 'my-initializers-3.o'].filter(Boolean);
+    const f = fixture({ objects: names.map((name, i) => [name, { functions: [{ name: `extra_${i}` }] }]) });
+    if (planned) writeFileSync(join(f.linkWork, 'initialization-plan.json'), JSON.stringify(plan) + '\n');
+    linkWasiProgram({ toolchain: f.toolchain, nodeRuntime: f.nodeRuntime, edge: f.edge, linkWork: f.linkWork, out: f.out, target });
+    const [args] = f.tools.calls('wasm-ld'), at = args.indexOf(f.objects.second) + 1, others = f.objects.extras.filter(file => !wrappers.includes(basename(file)));
+    return { f, linked: args.slice(at, args.indexOf(join(f.out, 'lasm_wasi.o'))), others, source: join(f.out, 'initializers-compact.c'), object: join(f.out, 'initializers-compact.o') };
+  };
+  for (const target of Object.keys(wasiLinkSettings)) {
+    const { f, linked, others, source, object } = link(target);
+    assert.equal(readFileSync(source, 'utf8'), compactInitializerWrappers(plan), target);
+    // Compiled as the application's C, for the headers of Lean's runtime.
+    assert.deepEqual(f.tools.calls('clang').filter(args => args.includes(source)), [['-target', 'wasm64-unknown-emscripten',
+      `--sysroot=${join(f.toolchain.cache, 'sysroot')}`, '-Xclang', '-iwithsysroot/include/compat', '-O2', '-DNDEBUG', '-DLEAN_EMSCRIPTEN',
+      '-ffunction-sections', '-fdata-sections', '-I', join(f.nodeRuntime.directory, 'include'), '-c', source, '-o', object]], target);
+    assert.deepEqual(linked, [object, ...others], target);
+  }
+  // Without a plan the Node build's wrappers are linked as they are; a plan without wrapper objects is not used.
+  const unplanned = link('wasi', { planned: false }), unwrapped = link('wasi', { wrappers: [] });
+  assert.deepEqual(unplanned.linked, unplanned.f.objects.extras);
+  assert.deepEqual(unwrapped.linked, unwrapped.others);
+  for (const { source } of [unplanned, unwrapped]) assert.equal(existsSync(source), false);
 });

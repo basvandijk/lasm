@@ -59,8 +59,8 @@ times, by one that reads them once. Natively the whole generator then takes
 - **Built by the published Lasm, as a WASI command.** `--target wasi` needs no
   JavaScript host and only `wasi_snapshot_preview1`. The build uses the
   pinned published `@lasm/cli`, not the checkout, so the glue never depends on
-  the CLI it is part of (the WASI link does not use compact initializers
-  anyway). `.github/workflows/glue.yml` rebuilds it on every change to
+  the CLI it is part of (the WASI link's compact initializers come from the
+  published version's own glue). `.github/workflows/glue.yml` rebuilds it on every change to
   `verification/cli/` or `src/glue/` and fails unless the bytes equal the
   committed `src/glue/lasm-glue.wasm` (as `library/prebuilt` is generated and
   committed).

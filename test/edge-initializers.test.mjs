@@ -1,4 +1,4 @@
-// The compact initializer wrappers of the edge and browser links
+// The compact initializer wrappers of the edge, browser and WASI links
 // (src/edge/edge-initializers.mjs). The generated C is read back by a strict
 // interpreter of exactly the lines the generator writes, and run: for random
 // initializer graphs and plans, the kept initializers run as the Node build's

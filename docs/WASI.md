@@ -150,6 +150,10 @@ Lean ─▶ C ─▶ wasm64 objects (the Node build, cached) ──┐
   so engines without the threads proposal (Fastly Compute) accept the module.
 - **No exception handling.** `wasm-opt --strip-eh` removes the C++ runtime's
   exception instructions (see above).
+- **Compact initializers.** The Node build plans which module initializers a
+  program needs, and its wrappers of those that are skipped call each other in
+  chains. As in the edge link, one object without the chains takes their place
+  ([`edge-initializers.mjs`](../src/edge/edge-initializers.mjs)).
 - **Cache.** The linked module is cached beside the Node build, per target; an
   unchanged build relinks nothing.
 
@@ -196,6 +200,10 @@ first measurements, before outbound requests and streaming, are in
 | `examples/wasi-cli` (`--target wasi`) | 841,251 bytes (0.80 MiB) | 211,920 |
 | The HTTP example (`--target fastly`) | 956,924 bytes; `pkg/*.tar.gz` 235,101 | 234,528 |
 | The HTTP example (`--target wasi-http`, a component) | 989,738 bytes (0.94 MiB) | 244,247 |
+
+The modules are about a fifth smaller since the link uses the compact initializers
+([How it is built](#how-it-is-built)): `examples/wasi-cli` has 756,772 bytes (gzip
+191,372; 2026-12-22, a local build on x64 Linux) instead of 946,618 (228,660).
 
 **Build.** 30–34 s from a clean checkout for the Node build plus the WASI link
 (the link itself is about 5 s); another target reuses the Node build (13 s),
