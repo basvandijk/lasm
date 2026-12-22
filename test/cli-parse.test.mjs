@@ -35,7 +35,7 @@ test('the target lists', () => {
   assert.ok(cliUsage.endsWith('Application arguments must follow --.'));
   for (const command of ['dev', 'build', 'init', 'editor', 'cache repair']) assert.ok(cliUsage.includes(`lasm ${command}`), command);
   // The target lists come from the tables (0.7-16).
-  assert.ok(cliUsage.includes('\n       lasm build <Main.lean> [--target node|lambda|lambda-edge|vercel|netlify|azure-functions|cloud-functions|workers|vercel-edge|netlify-edge|bun|deno|deno-deploy|supabase-edge|wasi|fastly|wasi-http|ic|browser] [--output PATH] [--dev] [--allow-dev] [--suspend none|jspi] [--bundler]\n'));
+  assert.ok(cliUsage.includes('\n       lasm build <Main.lean> [--target node|lambda|lambda-edge|vercel|netlify|azure-functions|cloud-functions|workers|vercel-edge|netlify-edge|bun|deno|deno-deploy|supabase-edge|wasi|fastly|wasi-http|ic|browser] [--output PATH] [--dev] [--allow-dev] [--suspend none|jspi] [--bundler] [--wasm64]\n'));
   assert.ok(!cliUsage.includes('lasm package'));
 });
 
@@ -189,6 +189,15 @@ test('--bundler and --allow-dev', () => {
     fails(argv, '--allow-dev applies to lasm build --target <platform>');
 });
 
+test('--wasm64', () => {
+  assert.equal(parseLasmArguments(['build', 'Main.lean', '--target', 'ic', '--wasm64']).wasm64, true);
+  assert.equal(parseLasmArguments(['build', '--wasm64', 'Main.lean', '--target=ic']).wasm64, true);
+  assert.equal('wasm64' in parseLasmArguments(['build', 'Main.lean', '--target', 'ic']), false);
+  for (const argv of [['build', 'Main.lean', '--wasm64'], ['build', 'Main.lean', '--target', 'wasi', '--wasm64'], ['Main.lean', '--wasm64']])
+    fails(argv, '--wasm64 applies to lasm build --target ic');
+  fails(['build', 'Main.lean', '--target', 'ic', '--wasm64=1'], 'Unknown Lasm option: --wasm64=1. Application arguments must follow --.');
+});
+
 test('--output, and no positional output (0.7-2)', () => {
   assert.equal(parseLasmArguments(['build', 'Main.lean', '--output=out']).output, 'out');
   assert.equal(parseLasmArguments(['build', '--output', 'out', 'Main.lean']).output, 'out');
@@ -282,6 +291,7 @@ test('build: options mean the same in any order and in either --flag value or --
     if (target !== 'node' && r.int(0, 1)) options.push(['--allow-dev']);
     if (target === 'browser' && r.int(0, 1)) options.push(['--suspend', r.pick(suspendModes)]);
     if (target === 'browser' && r.int(0, 1)) options.push(['--bundler']);
+    if (target === 'ic' && r.int(0, 1)) options.push(['--wasm64']);
     const shuffled = [...options].sort(() => r.next() - 0.5);
     const joined = shuffled.map(option => option.length === 2 && r.int(0, 1) ? [`${option[0]}=${option[1]}`] : option);
     return { options, shuffled: joined };
@@ -299,7 +309,7 @@ test('build: options mean the same in any order and in either --flag value or --
 //     parseLasmArguments ["Main.lean", flag] = .error ("Unknown Lasm option: " ++ flag ++ ". Application arguments must follow --.") ∧
 //     parseLasmArguments ["build", flag, "Main.lean"] = .error ("Unknown Lasm option: " ++ flag ++ ". Application arguments must follow --.")
 test('every unknown flag is refused by name', () => {
-  const known = new Set(['--', '--help', '-h', '--rebuild', '--verbose', '--dev', '--release', '--allow-dev', '--bundler', '--target', '--suspend', '--output']);
+  const known = new Set(['--', '--help', '-h', '--rebuild', '--verbose', '--dev', '--release', '--allow-dev', '--bundler', '--wasm64', '--target', '--suspend', '--output']);
   forAll(r => r.pick(['-', '--']) + r.string('abcdefghijklmnopqrstuvwxyz-=0123456789'.split(''), 1, 14), flag => {
     if (known.has(flag) || /^--(target|suspend|output)(=|$)/.test(flag)) return;
     assert.throws(() => parseLasmArguments(['Main.lean', flag]), { message: `Unknown Lasm option: ${flag}. Application arguments must follow --.` });

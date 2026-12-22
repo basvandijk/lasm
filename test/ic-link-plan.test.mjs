@@ -1,7 +1,7 @@
 // The Internet Computer link plan (src/ic/ic-link.mjs linkIcProgram) with a stand-in
 // toolchain (test/fixtures/link-stand-ins): which sources clang compiles and how, which
 // objects and archives wasm-ld links, in which order and with which flags, wasm-opt's
-// two runs, the exports each step keeps, and the import check. The real link is checked
+// two runs, the exports each step keeps, what --wasm64 changes, and the import check. The real link is checked
 // by scripts/ic/ic-ci.mjs (.github/workflows/wasi.yml).
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -19,6 +19,7 @@ import { installTools, programModule, temporaryDirectory, wasmObject } from './f
 
 const posix = process.platform !== 'win32';
 const here = fileURLToPath(new URL('../src/ic/', import.meta.url));
+const settings = icLinkSettings(false), wide = icLinkSettings(true);
 const isMimalloc = args => args.includes('-DMI_MALLOC_OVERRIDE');
 const exportNames = bytes => WebAssembly.Module.exports(new WebAssembly.Module(bytes)).map(e => e.name).sort();
 const linkedExports = ['canister_init', 'canister_post_upgrade', 'canister_query greet', 'lasm_ic_callback', 'lasm_ic_describe', 'lasm_extra', '_start'];
@@ -46,12 +47,13 @@ function fixture({ objects: extra = [], plan, methods = ['canister_query__greet'
   const nodeRuntime = { directory: join(base, 'node-runtime'), manifest: { libraries: ['lib/libInit.a', 'lib/liblasmsymbols.a', 'lib/libleanrt.a', 'lib/libLake.a'] } };
   const edge = { sysroot: { cache: join(base, 'edge-cache'), directory: 'wasm64-emscripten' },
     libraries: { 'libleanrt.a': join(base, 'edge', 'libleanrt.a'), 'libInit.a': join(base, 'edge', 'libInit.a') } };
-  return { base, tools, options: { toolchain, nodeRuntime, edge, linkWork, out }, out, objects: { main, jsGlue, marker, member, second, systemApi, extras } };
+  return { base, tools, options: { toolchain, nodeRuntime, edge, linkWork, out, settings }, out, objects: { main, jsGlue, marker, member, second, systemApi, extras } };
 }
 const compiles = f => f.tools.calls('clang').filter(args => !isMimalloc(args));
 /** The compile line of the host's C, exactly. */
 const hostCompile = (f, source, object, ...flags) => ['-target', 'wasm64-unknown-emscripten', `--sysroot=${join(f.options.toolchain.cache, 'sysroot')}`,
-  '-Xclang', '-iwithsysroot/include/compat', '-O2', '-DNDEBUG', '-DLEAN_EMSCRIPTEN', '-DLASM_IC_MAXIMUM_MEMORY=4096', '-ffunction-sections', '-fdata-sections',
+  '-Xclang', '-iwithsysroot/include/compat', '-O2', '-DNDEBUG', '-DLEAN_EMSCRIPTEN',
+  `-DLASM_IC_ADDRESS=uint${f.options.settings.addressBits}_t`, `-DLASM_IC_MAXIMUM_MEMORY=${f.options.settings.maximumMiB}`, '-ffunction-sections', '-fdata-sections',
   `-ffile-prefix-map=${here}=lasm/`, '-I', join(f.options.nodeRuntime.directory, 'include'), '-I', here, ...flags, '-c', source, '-o', join(f.out, object)];
 function withEnvironment(name, value, run) {
   const previous = process.env[name];
@@ -70,7 +72,7 @@ test('the link compiles the host and the entry points, links the program\'s obje
     hostCompile(f, icGlueSource, 'lasm_ic0_bindings.o', '-DLASM_IC'), hostCompile(f, join(f.out, 'entries.c'), 'entries.o')]);
   assert.match(readFileSync(join(f.out, 'entries.c'), 'utf8'), /^__attribute__\(\(export_name\("canister_query greet"\)\)\) void lasm_ic_entry_2\(void\) \{ lasm_ic_run\(canister_query__greet\); \}$/m);
   assert.deepEqual(f.tools.calls('clang').filter(isMimalloc), mimallocUnits.map(([source, name]) => mimallocClangArguments({
-    sysroot: join(f.options.toolchain.cache, 'sysroot'), settings: icLinkSettings.mimalloc, source, object: join(f.out, name) })));
+    sysroot: join(f.options.toolchain.cache, 'sysroot'), settings: settings.mimalloc, source, object: join(f.out, name) })));
   // 2. The callbacks' slots first; then the program's objects without the lookup marker, the runtime's members, the
   // JavaScript glue with its wraps and the Node build's copy of the System API; then the host.
   const MiB = 1048576, own = name => join(f.out, `${name}.o`);
@@ -92,6 +94,28 @@ test('the link compiles the host and the entry points, links the program\'s obje
   assert.deepEqual(exportNames(readFileSync(join(f.out, 'lowered.wasm'))), [...entries, 'lasm_ic_callback', 'memory'], 'the callbacks stay reachable while wasm-opt runs');
   assert.deepEqual(exportNames(readFileSync(program)), [...entries, 'memory']);
   assert.deepEqual(moduleImports(readFileSync(program)).map(i => `${i.module}.${i.name}`), ['ic0.msg_reply']);
+});
+
+test('--wasm64: the module keeps its 64-bit memory and table, and declares no maximum', { skip: !posix }, () => {
+  const f = fixture();
+  f.options.settings = wide;
+  assert.deepEqual(linkIcProgram(f.options).entries, ['canister_query greet']);
+  assert.ok(compiles(f).length > 5 && compiles(f).every(args => args.includes('-DLASM_IC_ADDRESS=uint64_t') && args.includes('-DLASM_IC_MAXIMUM_MEMORY=32768')));
+  assert.deepEqual(compiles(f)[1], hostCompile(f, join(here, 'lasm_ic.c'), 'lasm_ic.o'));
+  // The replica's maximum holds. The C code's is what mimalloc's page map covers; the other targets' covers 32 bits.
+  assert.ok(!f.tools.calls('wasm-ld')[0].some(arg => arg.startsWith('--max-memory')));
+  for (const args of f.tools.calls('clang').filter(isMimalloc)) assert.ok(args.includes('-DMI_DEFAULT_VIRTUAL_ADDRESS_BITS=35'));
+  assert.equal(wide.maximumMiB * 1048576, 2 ** wide.mimalloc.addressBits);
+  // The same steps without the two lowering passes.
+  const g = fixture();
+  linkIcProgram(g.options);
+  const plain = (args, { out }) => args.map(arg => arg.replace(out, '<out>'));
+  assert.deepEqual(f.tools.calls('wasm-opt').map(args => plain(args, f)),
+    g.tools.calls('wasm-opt').map(args => plain(args, g).filter(arg => !/^--(memory|table)64-lowering$/.test(arg))));
+  // Where Bun runs Lasm, the module that is run for its metadata is lowered all the same, and the program is not.
+  const b = fixture();
+  linkIcProgram({ ...b.options, settings: wide, runtime: 'bun' });
+  assert.deepEqual(b.tools.calls('wasm-opt').map(args => args.filter(arg => /^--(memory|table)64-lowering$/.test(arg))), [['--memory64-lowering', '--table64-lowering'], []]);
 });
 
 test('one object of compact initializer wrappers replaces the Node build\'s, at the place of the first', { skip: !posix }, () => {
@@ -181,8 +205,11 @@ test('on Windows the wasm-ld arguments go through a response file', { skip: !pos
 });
 
 test('settings and the sources of the cache identity', () => {
-  assert.deepEqual(icLinkSettings, { stackMiB: 1, initialMiB: 4, maximumMiB: 4096, mimalloc: { sliceKiB: 8, arenaMiB: 2 }, optimize: '-O3' });
-  assert.ok(Object.isFrozen(icLinkSettings));
+  const common = { stackMiB: 1, initialMiB: 4, optimize: '-O3' };
+  assert.deepEqual(settings, { ...common, addressBits: 32, maximumMiB: 4096, mimalloc: { sliceKiB: 8, arenaMiB: 2 } });
+  assert.deepEqual(wide, { ...common, addressBits: 64, maximumMiB: 32768, mimalloc: { sliceKiB: 8, arenaMiB: 2, addressBits: 35 } });
+  assert.deepEqual(icLinkSettings(undefined), settings, 'without --wasm64');
+  for (const each of [settings, wide]) assert.ok(Object.isFrozen(each) && Object.isFrozen(each.mimalloc));
   // Every file of src/ic but the one that writes the output, and what the link takes from elsewhere.
   assert.deepEqual(icSources.filter(file => !file.startsWith('../')).sort(), readdirSync(here).filter(file => file !== 'ic-build.mjs').sort());
   assert.deepEqual(icSources.filter(file => file.startsWith('../')), ['../../library/c/lasm_ic0_bindings.c', '../wasi/lower-atomics.mjs', '../edge/edge-initializers.mjs',

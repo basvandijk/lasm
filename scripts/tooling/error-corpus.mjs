@@ -54,6 +54,7 @@ export const cases = [
   { id: 'suspend-without-browser', kind: 'parse', args: ['build', 'Main.lean', '--suspend', 'jspi'], files: { 'Main.lean': main }, expect: /--suspend applies to lasm build --target browser/ },
   { id: 'unknown-suspend', kind: 'parse', args: ['build', 'Main.lean', '--target', 'browser', '--suspend', 'maybe'], files: { 'Main.lean': main }, expect: /--suspend requires one of: none, jspi/ },
   { id: 'bundler-without-browser', kind: 'parse', args: ['build', 'Main.lean', '--bundler'], files: { 'Main.lean': main }, expect: /--bundler applies to lasm build --target browser/ },
+  { id: 'wasm64-without-ic', kind: 'parse', args: ['build', 'Main.lean', '--target', 'wasi', '--wasm64'], files: { 'Main.lean': main }, expect: /--wasm64 applies to lasm build --target ic/, fixedIn: '0.12.0' },
   { id: 'dev-and-release', kind: 'parse', args: ['Main.lean', '--dev', '--release'], files: { 'Main.lean': main }, expect: /Choose one of --dev and --release/ },
   { id: 'allow-dev-misuse', kind: 'parse', args: ['build', 'Main.lean', '--allow-dev'], files: { 'Main.lean': main }, expect: /--allow-dev applies to/ },
   { id: 'dev-build-for-platform', kind: 'parse', args: ['build', 'Main.lean', '--dev', '--target', 'lambda'], files: { 'Main.lean': main }, expect: /dev builds are not for deployment/ },

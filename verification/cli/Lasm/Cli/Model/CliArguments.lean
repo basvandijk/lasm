@@ -42,6 +42,7 @@ structure Parsed where
   profile? : Option String := none
   allowDev? : Option Bool := none
   bundler? : Option Bool := none
+  wasm64? : Option Bool := none
   target? : Option String := none
   suspend? : Option String := none
   output? : Option String := none
@@ -91,7 +92,7 @@ proof sees its first word without decoding the whole text. -/
 def cliUsage : String := "Usage:" ++ " lasm <Main.lean> [--release] [-- arguments…]
        lasm run <Main.lean> [--release] [-- arguments…]
        lasm dev [Main.lean] [--target TARGET[,TARGET…]] [--release] [--no-run] [-- arguments…]
-       lasm build <Main.lean> [--target node|lambda|lambda-edge|vercel|netlify|azure-functions|cloud-functions|workers|vercel-edge|netlify-edge|bun|deno|deno-deploy|supabase-edge|wasi|fastly|wasi-http|ic|browser] [--output PATH] [--dev] [--allow-dev] [--suspend none|jspi] [--bundler]
+       lasm build <Main.lean> [--target node|lambda|lambda-edge|vercel|netlify|azure-functions|cloud-functions|workers|vercel-edge|netlify-edge|bun|deno|deno-deploy|supabase-edge|wasi|fastly|wasi-http|ic|browser] [--output PATH] [--dev] [--allow-dev] [--suspend none|jspi] [--bundler] [--wasm64]
        lasm init <directory> [--template NAME] [--deploy TARGET]…
        lasm editor [project-directory]
        lasm cache repair
@@ -102,6 +103,7 @@ and lasm dev --help show their own options and targets.
 dist/); with every other target what is deployed (default: the platform's own
 place, such as workers/, wasi/ or lambda.zip). The Node build those are made
 from stays in the build cache.
+--wasm64 (ic): 64-bit addresses, for a heap of 18 GiB instead of 4, at twice the price per instruction.
 Profiles: lasm build makes release builds (optimized, byte-reproducible, for
 deployment); --dev skips the size optimizations for a faster build. lasm run
 (lasm Main.lean) and lasm dev make dev builds; --release makes a release build.
@@ -239,6 +241,7 @@ def optionLoop (r : Parsed) (positional supplied : List String) : List String �
       else optionLoop { r with profile? := some profile } positional supplied rest
     else if token = "--allow-dev" then optionLoop { r with allowDev? := some true } positional supplied rest
     else if token = "--bundler" then optionLoop { r with bundler? := some true } positional supplied rest
+    else if token = "--wasm64" then optionLoop { r with wasm64? := some true } positional supplied rest
     else match valuedOf token with
       | some (name, inline) =>
         let next := takeValue inline rest
@@ -265,6 +268,7 @@ def checkOptions (env : ArgumentsEnv) (r : Parsed) (_first : String) : Except St
     .error "--allow-dev applies to lasm build --target <platform>"
   else if r.suspend?.isSome ∧ r.target? ≠ some "browser" then .error "--suspend applies to lasm build --target browser"
   else if r.bundler? = some true ∧ r.target? ≠ some "browser" then .error "--bundler applies to lasm build --target browser"
+  else if r.wasm64? = some true ∧ r.target? ≠ some "ic" then .error "--wasm64 applies to lasm build --target ic"
   else if r.command = "build" then
     let target := r.target?.getD env.jsRuntime
     let r := { r with target? := some target }

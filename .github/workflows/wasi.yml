@@ -247,4 +247,5 @@ jobs:
             .work/ic-apps/ic-results.json
             .work/ic-apps/example/ic/main.wasm
             .work/ic-apps/ic-abi/ic/main.wasm
+            .work/ic-apps/ic-abi/ic-wasm64/main.wasm
           retention-days: 14

@@ -166,10 +166,13 @@ export async function buildEdge(input, target, buildOptions, verbose, { build, l
 }
 
 /** The steps of buildHosted that are the target's own, and its name in their messages. */
-async function hostedTarget(target) {
+async function hostedTarget(target, { wasm64 }) {
   if (target === 'ic') {
     const { icProgramKey, cachedIcProgram, linkCachedIcProgram, writeIcOutput } = await import('./ic/ic-build.mjs');
-    return { platform: 'the Internet Computer', programKey: icProgramKey, cachedProgram: cachedIcProgram, linkCachedProgram: linkCachedIcProgram, writeOutput: writeIcOutput };
+    const settings = (await import('./ic/ic-link.mjs')).icLinkSettings(wasm64);
+    return { platform: 'the Internet Computer', programKey: inputs => icProgramKey({ ...inputs, settings }),
+      cachedProgram: (result, _, key) => cachedIcProgram(result, key, settings), linkCachedProgram: inputs => linkCachedIcProgram({ ...inputs, settings }),
+      writeOutput: inputs => writeIcOutput({ ...inputs, settings }) };
   }
   const { wasiProgramKey, cachedWasiProgram, linkCachedWasiProgram, writeWasiOutput } = await import('./wasi/wasi-build.mjs');
   return { platform: { fastly: 'Fastly Compute', 'wasi-http': 'wasi-http' }[target] ?? 'WASI',
@@ -180,12 +183,12 @@ async function hostedTarget(target) {
  * WASI module with Lasm's C WASI host (docs/WASI.md), or as an Internet Computer
  * canister with its C host for canisters (docs/IC.md). Like edge builds, an unchanged
  * Node build reuses its cached program; otherwise the build keeps its link inputs. */
-async function buildHosted(input, target, buildOptions, verbose) {
+async function buildHosted(input, target, buildOptions, { verbose, wasm64 = false }) {
   const { rm } = await import('node:fs/promises');
   const { dirname, resolve } = await import('node:path');
   const { buildApplicationWithProgress } = await import('./application-build-client.mjs');
   const { edgeRuntime } = await import('./edge/edge-runtime.mjs');
-  const { platform, programKey, cachedProgram, linkCachedProgram, writeOutput } = await hostedTarget(target);
+  const { platform, programKey, cachedProgram, linkCachedProgram, writeOutput } = await hostedTarget(target, { wasm64 });
   const { provisionLinkToolchain } = await import('./managed-link-toolchain.mjs');
   const { applicationRuntime } = await import('./application-runtime.mjs');
   const { selectLeanVersion, toolchainCatalog } = await import('./managed-lean.mjs');
@@ -263,7 +266,7 @@ export async function runApplicationCli(argv) {
   const { buildApplicationWithProgress } = await import('./application-build-client.mjs');
   // After a good build of a Lake project: the Lean editor resolves Lasm.* (src/editor.mjs).
   const editor = async () => (await import('./editor.mjs')).autoSetupEditor(options.input);
-  const { target: requested, allowDev, suspend, bundler, ...buildOptions } = options;
+  const { target: requested, allowDev, suspend, bundler, wasm64, ...buildOptions } = options;
   // Under Bun or Deno the default target is that runtime: the portable
   // profile, run and built with it (Phase 7.5, docs/BUN_DENO.md).
   const { jsRuntime, scriptPrefix, runtimeExecutable } = await import('./js-runtime.mjs');
@@ -272,7 +275,7 @@ export async function runApplicationCli(argv) {
   if (target && !['node', 'bun', 'deno', 'wasi', 'browser'].includes(target) && options.profile === 'dev' && !allowDev)
     throw new Error(`lasm build --dev --target ${target}: dev builds are not for deployment. Drop --dev, or add --allow-dev to package a dev build anyway.`);
   if (target === 'ic' || (await import('./wasi/wasi-build.mjs')).wasiTargets[target]) {
-    await buildHosted(options.input, target, buildOptions, options.verbose);
+    await buildHosted(options.input, target, buildOptions, { verbose: options.verbose, wasm64 });
     await editor();
     return 0;
   }

@@ -156,7 +156,7 @@ def commands : List String :=
 
 /-- The options of `lasm build` and of running a program. -/
 def knownFlags : List String :=
-  ["--", "--help", "-h", "--rebuild", "--verbose", "--dev", "--release", "--allow-dev", "--bundler", "--target", "--suspend", "--output"]
+  ["--", "--help", "-h", "--rebuild", "--verbose", "--dev", "--release", "--allow-dev", "--bundler", "--wasm64", "--target", "--suspend", "--output"]
 
 /-- The options that take a value. -/
 def valuedFlags : List String := ["--target", "--suspend", "--output"]

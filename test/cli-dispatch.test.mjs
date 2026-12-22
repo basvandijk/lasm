@@ -51,6 +51,7 @@ const { runApplicationCli, runApplicationChild, buildEdge, reportCliError, descr
   versionText, bugReportLine } = await import('../src/application-cli.mjs');
 const { cliUsage } = await import('../src/cli-arguments.mjs');
 const { initUsage } = await import('../src/init.mjs');
+const { icLinkSettings } = await import('../src/ic/ic-link.mjs');
 const { devUsage } = await import('../src/dev.mjs');
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const defaultLean = JSON.parse(readFileSync(new URL('../src/toolchains.json', import.meta.url), 'utf8')).defaultLean;
@@ -375,30 +376,30 @@ test('WASI targets: a cached module, or a new link with its label', async () => 
   assert.equal(named('linkCachedWasiProgram')[0][0].verbose, true);
 });
 
-test('the Internet Computer: the same steps with its own functions', async () => {
+test('the Internet Computer: the same steps with its own functions, and --wasm64 in its settings', async () => {
   globalThis.cliStandIns.build.buildApplicationWithProgress = record('build', (input, options) => ({ output: 'node-out', linkWork: linkWork() }));
   assert.equal(await cli(['build', source, '--target', 'ic', '--output', 'c']), 0);
   const [[, options]] = named('build');
   assert.equal(options.keepLinkWork, 'if-built'); assert.equal('output' in options, false);
-  const [[key]] = named('icProgramKey');
-  assert.deepEqual({ ...key, result: undefined }, { result: undefined, edge: 'edge-runtime', toolchain: 'toolchain', target: 'ic' });
-  assert.deepEqual(named('cachedIcProgram').map(([, target, k]) => [target, k]), [['ic', 'ic-key']]);
+  const [[key]] = named('icProgramKey'), settings = icLinkSettings(false);
+  assert.deepEqual({ ...key, result: undefined }, { result: undefined, edge: 'edge-runtime', toolchain: 'toolchain', target: 'ic', settings });
+  assert.deepEqual(named('cachedIcProgram').map(([, k, s]) => [k, s]), [['ic-key', settings]]);
   assert.ok(!existsSync(key.result.linkWork));
   assert.deepEqual(named('writeIcOutput').map(([written]) => ({ ...written, result: undefined })), [{ target: 'ic', source, projectDirectory: project,
-    result: undefined, edge: 'edge-runtime', program: 'cached-ic', output: 'c', cacheHit: true }]);
+    result: undefined, edge: 'edge-runtime', program: 'cached-ic', settings, output: 'c', cacheHit: true }]);
   assert.deepEqual(named('autoSetupEditor'), [[source]]);
   // Not cached: the Node build is linked again for its inputs, and a dev build has to be allowed.
   calls = []; lines.error = [];
   globalThis.cliStandIns.ic.cachedIcProgram = () => null;
   globalThis.cliStandIns.build.buildApplicationWithProgress = record('build', (input, options) => ({ linkWork: options.keepLinkWork === true ? linkWork() : undefined }));
-  assert.equal(await cli(['build', source, '--target', 'ic', '--dev', '--allow-dev']), 0);
-  assert.deepEqual(named('build').map(([, o]) => [o.keepLinkWork, o.profile]), [['if-built', 'dev'], [true, 'dev']]);
+  assert.equal(await cli(['build', source, '--target', 'ic', '--dev', '--allow-dev', '--wasm64']), 0);
+  assert.deepEqual(named('build').map(([, o]) => [o.keepLinkWork, o.profile, 'wasm64' in o]), [['if-built', 'dev', false], [true, 'dev', false]]);
   assert.deepEqual(lines.error, ['[lasm] Linking for the Internet Computer…']);
   assert.deepEqual([named('startElapsedTicker'), named('stopTicker')], [[['Linking for the Internet Computer']], [['Linking for the Internet Computer']]]);
   const [[link]] = named('linkCachedIcProgram');
-  assert.deepEqual({ ...link, result: undefined }, { result: undefined, nodeRuntime: 'node-runtime', edge: 'edge-runtime', toolchain: 'toolchain', target: 'ic', key: 'ic-key', verbose: false });
+  assert.deepEqual({ ...link, result: undefined }, { result: undefined, nodeRuntime: 'node-runtime', edge: 'edge-runtime', toolchain: 'toolchain', target: 'ic', key: 'ic-key', settings: icLinkSettings(true), verbose: false });
   assert.ok(!existsSync(link.result.linkWork));
-  assert.deepEqual([named('writeIcOutput')[0][0].program, named('writeIcOutput')[0][0].cacheHit], ['linked-ic', false]);
+  assert.deepEqual([named('writeIcOutput')[0][0].program, named('writeIcOutput')[0][0].cacheHit, named('writeIcOutput')[0][0].settings], ['linked-ic', false, icLinkSettings(true)]);
   assert.deepEqual(calls.filter(([name]) => /wasi/i.test(name)), []);
 });
 

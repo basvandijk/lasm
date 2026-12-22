@@ -18,7 +18,9 @@ state that outlasts an upgrade.
 | `main` | Runs when the canister is installed and when it is upgraded |
 | Imports | Functions of `ic0` |
 
-`--output DIR` puts these files into `DIR` instead.
+`--output DIR` puts these files into `DIR` instead. `--wasm64` makes a module with
+64-bit addresses, for a heap of more than 4 GiB
+([below](#32-bit-and-64-bit-addresses)).
 
 CI ([`wasi.yml`](../.github/workflows/wasi.yml),
 [`scripts/ic/ic-ci.mjs`](../scripts/ic/ic-ci.mjs)) builds
@@ -191,7 +193,7 @@ there.
 | `IO.rand` | — | Lean seeds its generator with random bytes when a program that uses it starts, so the build of such a program stops with that error. `randNat (mkStdGen seed)` works, with a seed from `raw_rand` |
 | Files, processes, sockets, signals, timers of `Std.Async` | — | `unsupportedOperation` errors |
 | `Lasm.JS` | — | No JavaScript: `Lasm.JS.isAvailable` is false and calls fail clearly |
-| Memory | Up to 4 GiB | A 32-bit memory. The canister's settings limit it further (`wasm_memory_limit`, 3 GiB by default) |
+| Memory | Up to 4 GiB, or 18 GiB with [`--wasm64`](#32-bit-and-64-bit-addresses) | The canister's setting `wasm_memory_limit` stops updates earlier: at 3 GiB, unless it is raised |
 | Deep recursion | Bounded | By the replica's limit on the Wasm stack, and a C stack of 1 MiB |
 
 ### Errors
@@ -213,6 +215,25 @@ address but a number that the heap maps to the call's actions, and that the
 canister most probably never gives again. A response to a call that the heap
 does not know traps and changes nothing. A canister should still be stopped
 before an upgrade: the actions that waited for the response are gone.
+
+### 32-bit and 64-bit addresses
+
+Lasm compiles to wasm64, and lowers a canister's memory and table to 32 bits
+unless `--wasm64` is given. The network runs both kinds of module. It gives a
+64-bit one a heap of 18 GiB instead of 4, but charges twice as much for its
+instructions ([costs](https://docs.internetcomputer.org/references/cycle-costs)),
+so 32 bits are the default. (Installing and upgrading cost the same for both.) A
+program is the same for both: `USize` has 64 bits either way.
+
+More than 3 GiB need the canister's setting `wasm_memory_limit` as well, with
+either kind of module. One message can touch 6 GiB of the heap. That was also the
+limit of a 64-bit canister's heap until
+[December 2026](https://github.com/dfinity/ic/commit/4f8e8c0243b9eff0dc60eef8c8440ea9c099a0f3),
+and still is in PocketIC 16.1.0 and in the network's documentation. The module
+itself declares no maximum.
+
+An upgrade can change a canister from one to the other. The response to a call
+from before is then refused, as after any upgrade.
 
 ## Metadata
 
@@ -249,9 +270,9 @@ Lean ─▶ C ─▶ wasm64 objects (the Node build, cached) ──┐
   runtime's host operations on the System API, and runs the entry points.
   [`src/ic/ic-entries.mjs`](../src/ic/ic-entries.mjs) makes the module's exports
   from the program's `canister_*` symbols.
-- **32-bit memory.** The replica would also run a wasm64 module, but charges
-  twice as much for its instructions
-  ([costs](https://docs.internetcomputer.org/references/cycle-costs)).
+- **32 or 64 bits.** `--memory64-lowering` and `--table64-lowering` make a 32-bit
+  module. With `--wasm64` they are left out, and the host is compiled for the
+  System API of 64-bit modules, whose addresses and sizes are `i64`.
 - **Initializers.** Canisters pay for the size of their module as well, so the
   link replaces the Node build's initializer wrappers with the compact ones of
   the edge link ([`edge-initializers.mjs`](../src/edge/edge-initializers.mjs)).
@@ -272,8 +293,9 @@ By `scripts/ic/ic-ci.mjs` with PocketIC 16.1.0 on x64 Linux with Node 26.13.1
 
 | Module | `main.wasm` | `main.wasm.gz` | Build |
 | --- | --- | --- | --- |
-| `examples/ic` | 466,485 bytes (0.44 MiB) | 125,197 | 6.3 s; unchanged 0.9 s |
-| The conformance fixture | 915,700 bytes (0.87 MiB) | 231,840 | 9.4 s |
+| `examples/ic` | 466,485 bytes (0.44 MiB) | 125,197 | 8.4 s; unchanged 0.8 s |
+| The conformance fixture | 917,637 bytes (0.88 MiB) | 232,352 | 13.4 s |
+| … with `--wasm64`, right after it | 880,877 bytes (0.84 MiB) | 224,292 | 8.0 s |
 
 Without the compact initializer wrappers, a canister that only greets would be
 594,227 bytes (147,880 compressed) instead of 453,393 (120,696).

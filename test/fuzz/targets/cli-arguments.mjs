@@ -25,7 +25,7 @@ const words = ['build', 'run', 'dev', 'init', 'package', 'editor', 'cache', 'rep
   '--help', '-h', '--allow-dev', '--bundler', '--template', '-t', '--deploy', '--deploy=', '--port', '--host', '--no-run', '--no-watch',
   '--', 'Main.lean', 'bindings.json', 'dist', '.', 'node', 'browser', 'workers', 'wasi', 'fastly', 'lambda', 'vercel-edge', 'netlify-edge',
   'express', 'fullstack', 'node=Server.lean,browser=Client.lean', 'constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf',
-  'CLOUDFLARE', 'biuld'];
+  'CLOUDFLARE', 'biuld', '--wasm64'];
 // A field of two bytes starting 0x02 stands for words[second byte]: one byte
 // changes one whole token.
 export const dictionary = [...words.map(word => word + '\0'), ...words.map((_, i) => [2, i, 0])];
@@ -78,6 +78,6 @@ export function seeds() {
     ['init', 'app', '--template', 'fullstack', '--deploy', 'workers'], ['init', 'app', '-t', 'express', '--deploy=lambda'], ['init', 'app', '--template', 'plain'],
     ['dev', '--target', 'node=Server.lean,browser=Client.lean', '--port', '5173'], ['dev', 'Main.lean', '--release', '--no-run'],
     ['build', 'Main.lean', '--target', 'lambda', '--output', 'x.zip'], ['editor', '.'], ['cache', 'repair'], ['--version'], ['biuld', 'Main.lean'],
-    ['build', 'Main.lean', '--target', 'cloudflare'],
+    ['build', 'Main.lean', '--target', 'cloudflare'], ['build', 'Main.lean', '--target', 'ic', '--wasm64'],
   ];
 }

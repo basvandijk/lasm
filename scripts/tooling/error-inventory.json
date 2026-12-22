@@ -1,8 +1,8 @@
 {
   "comment": "Why each CLI error message the error corpus does not print is not in it (scripts/tooling/error-inventory.mjs). Keys: file and the message's longest fixed piece.",
   "reasons": {
-    "src/cli-arguments.mjs: (dynamic message, line 123)": "The usage text (cliUsage, built from a variable): corpus cases no-arguments and build-without-source print it.",
-    "src/cli-arguments.mjs: (dynamic message, line 130)": "One of two messages chosen by the command (a conditional expression): corpus cases build-positional-output and extra-positional print them.",
+    "src/cli-arguments.mjs: (dynamic message, line 129)": "The usage text (cliUsage, built from a variable): corpus cases no-arguments and build-without-source print it.",
+    "src/cli-arguments.mjs: (dynamic message, line 136)": "One of two messages chosen by the command (a conditional expression): corpus cases build-positional-output and extra-positional print them.",
     "src/application-cli.mjs: (dynamic message, line 23)": "A helper program missing from the installation (missingMessage, a variable); not reachable with a complete npm install.",
     "src/init.mjs: (dynamic message, line 119)": "The usage text (initUsage, a variable): corpus cases init-without-directory and init-two-directories print it.",
     "src/package.mjs: is not a regular file; function packages hold regular files only.": "Needs a symbolic link in the Node build, which lasm build never writes; test/package.test.mjs reaches it.",

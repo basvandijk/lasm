@@ -276,12 +276,11 @@ def depth : Nat → Nat
   | "index" => reply (toString (#[1, 2, 3].toList.toArray[(← argument).length]! : Nat))
   | "exit" => IO.Process.exit 3
   | "recursion" => reply (toString (depth 1000000000))
-  | "memory" => reply (toString (ByteArray.emptyWithCapacity (5 * 1024 ^ 3)).size)
+  | "memory" => reply (toString (ByteArray.emptyWithCapacity (31 * 1024 ^ 3)).size)
   | "wait" => let promise : IO.Promise Nat ← IO.Promise.new; reply (toString (← IO.wait promise.result?)); promise.resolve 1
   | "sleep" => IO.sleep 1; reply "slept"
   | "stable read" => reply (toString (← IC0.stableRead 0xffffffffff 1).size)
   | "stable write" => IC0.stableWrite 0 (ByteArray.mk #[1]) 1 1; reply "written"
-  | "large read" => reply (toString (← IC0.stableRead 0 0x100000000).size)
   | other => throw (IO.userError s!"unknown: {other}")
 
 /-- What only a computer with files, processes and chance could do is an error that a program can catch. -/
@@ -315,6 +314,12 @@ def depth : Nat → Nat
 /-- One line of so many characters: more than the host keeps of a line goes out in pieces. -/
 @[export canister_update__print_long] def printLong : IO Unit := do
   IO.println (String.ofList (List.replicate (← argument).toNat! 'x')); reply ""
+/-- Reads so many bytes from the start of stable memory. -/
+@[export canister_update__read_stable] def readStable : IO Unit := do
+  reply (toString (← IC0.stableRead 0 (← argument).toNat!.toUInt64).size)
+/-- Makes an array with room for so many GiB, and uses none of it. -/
+@[export canister_update__reserve] def reserve : IO Unit := do
+  reply (toString (ByteArray.emptyWithCapacity ((← argument).toNat! * 1024 ^ 3)).size)
 /-- Keeps so many more blocks of 512 KiB in use. The answer tells how many there are, and whether
 all of them have their contents. -/
 initialize blocks : IO.Ref (Array ByteArray) ← IO.mkRef #[]
@@ -324,6 +329,7 @@ initialize blocks : IO.Ref (Array ByteArray) ← IO.mkRef #[]
   let kept ← blocks.get
   let whole := (List.range kept.size).all fun i => kept[i]![0]! == 7 && kept[i]![block.size - 1]! == i.toUInt8
   reply s!"{kept.size} {whole}"
+@[export canister_query__last_block] def lastBlock : IO Unit := do IC0.msgReplyDataAppend (← blocks.get).back!; IC0.msgReply
 
 @[export canister_query__clocks] def clocks : IO Unit := do
   let time ← IC0.time

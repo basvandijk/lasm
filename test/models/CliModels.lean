@@ -239,7 +239,7 @@ def ofParsed (p : Parsed) : Json :=
   Json.mkObj ([some ("command", toJson p.command),
     field "rebuild" (p.rebuild?.map toJson), field "verbose" (p.verbose?.map toJson),
     field "args" (p.args?.map fun a => toJson (a.map ofText)), field "profile" (p.profile?.map toJson),
-    field "allowDev" (p.allowDev?.map toJson), field "bundler" (p.bundler?.map toJson),
+    field "allowDev" (p.allowDev?.map toJson), field "bundler" (p.bundler?.map toJson), field "wasm64" (p.wasm64?.map toJson),
     field "target" (p.target?.map toJson), field "suspend" (p.suspend?.map toJson),
     field "output" (p.output?.map ofText), field "input" (p.input?.map ofText),
     field "template" (p.template?.map ofText), field "deploy" (p.deploy?.map toJson), field "directory" (p.directory?.map ofText),

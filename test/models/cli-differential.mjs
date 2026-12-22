@@ -147,14 +147,15 @@ function commandLine(r) {
   const value = () => r.pick([...buildTargets, 'none', 'jspi', 'out dir', '', '--rebuild', 'a\nb', word(r)]);
   if (r.next() < 0.4) {
     const pool = ['build', 'run', 'init', 'dev', 'package', 'editor', 'cache', 'repair', 'version', '-v', '--version', '--rebuild', '--verbose',
-      '--dev', '--release', '--allow-dev', '--bundler', '--help', '-h', '--', '--target', '--suspend', '--output', '--target=', '--suspend=jspi',
+      '--dev', '--release', '--allow-dev', '--bundler', '--wasm64', '--help', '-h', '--', '--target', '--suspend', '--output', '--target=', '--suspend=jspi',
       '--x', '-q', '-'];
     return r.array(r.int(0, 7), () => r.next() < 0.6 ? r.pick(pool) : r.next() < 0.5 ? source() : value());
   }
   const groups = [[source()]];
   if (r.next() < 0.2) groups.push([source()]);
-  for (const flag of ['--rebuild', '--verbose', '--dev', '--release', '--allow-dev', '--bundler']) if (r.next() < 0.2) groups.push([flag]);
+  for (const flag of ['--rebuild', '--verbose', '--dev', '--release', '--allow-dev', '--bundler', '--wasm64']) if (r.next() < 0.2) groups.push([flag]);
   for (const flag of ['--target', '--suspend', '--output']) if (r.next() < 0.4) groups.push([flag, value()]);
+  if (r.next() < 0.1) groups.push(['--target', 'ic'], ['--wasm64']); // Drawn apart they rarely meet.
   const shuffled = groups.sort(() => r.next() - 0.5).map(g => g.length === 2 && r.next() < 0.5 ? [`${g[0]}=${g[1]}`] : g).flat();
   const command = r.pick([['build'], ['build'], ['run'], []]);
   return [...command, ...shuffled, ...(r.next() < 0.2 ? ['--', ...r.array(r.int(0, 3), () => word(r))] : [])];

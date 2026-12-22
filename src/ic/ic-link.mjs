@@ -8,7 +8,8 @@
 //      module's exports, the Node build's initializer wrappers in their compact form
 //      (src/edge/edge-initializers.mjs, as in the edge link) and Lasm's mimalloc.
 //   3. wasm-ld links them with the archives that the WASI link uses.
-//   4. lower-atomics.mjs and wasm-opt make it a wasm32 module without threads and exceptions.
+//   4. lower-atomics.mjs and wasm-opt make it a module without threads and exceptions, and a
+//      wasm32 one unless `--wasm64` is given.
 //   5. The program is started once, on a stand-in for the System API, to read the metadata
 //      it declares (ic-describe.mjs). wasm-opt -O3 then optimizes it, without the function
 //      that was called for that.
@@ -17,6 +18,7 @@ import { basename, join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { executableName } from '../platform.mjs';
+import { jsRuntime } from '../js-runtime.mjs';
 import { icGlueSource, glueLinkFlags } from '../lasm-library.mjs';
 import { emscriptenResponseFile } from '../link-driver/link.mjs';
 import { linkEvidenceDirectory, saveLinkEvidence, testUnoptimized } from '../test-switches.mjs';
@@ -35,16 +37,21 @@ export const icSources = [...hostSources, 'lasm_ic.h', 'ic0.h', 'ic-link.mjs', '
   '../wasi/lower-atomics.mjs', '../edge/edge-initializers.mjs', '../glue/glue.mjs', '../glue/lasm-glue.wasm', ...mimallocSources.map(file => `../mimalloc/${file}`)];
 
 /** The C shadow stack holds Lean's address-taken locals; recursion is bounded by the
- * replica's own limit on the Wasm stack first. The module may use all of a 32-bit memory.
- * -O3, not -Oz: a canister pays for the instructions it executes. `mimalloc`: as for the
- * other targets whose memory is paid for (src/mimalloc, issue #246). */
-export const icLinkSettings = Object.freeze({ stackMiB: 1, initialMiB: 4, maximumMiB: 4096, mimalloc: mimallocSettings, optimize: '-O3' });
+ * replica's own limit on the Wasm stack first. The module may use all of the heap that the
+ * replica gives it: 4 GiB, or with 64-bit addresses (`wasm64`) 18 GiB at the end of 2026.
+ * Then it declares no maximum, so that the replica's holds, and `maximumMiB` is what
+ * mimalloc's page map covers: 35 bits. -O3, not -Oz: a canister pays for the instructions
+ * it executes. `mimalloc`: as for the other targets whose memory is paid for (src/mimalloc,
+ * issue #246). */
+export const icLinkSettings = wasm64 => Object.freeze({ stackMiB: 1, initialMiB: 4, optimize: '-O3',
+  ...(wasm64 ? { addressBits: 64, maximumMiB: 32768, mimalloc: Object.freeze({ ...mimallocSettings, addressBits: 35 }) }
+    : { addressBits: 32, maximumMiB: 4096, mimalloc: mimallocSettings }) });
 
 /** toolchain: provisionLinkToolchain()'s result; linkWork: the Node build's kept link
- * directory (link.rsp, initialization-plan.json, objects); out: a work directory. Returns
- * the linked program, its entry points and the custom sections it declares. */
-export function linkIcProgram({ toolchain, nodeRuntime, edge, linkWork, out, verbose = false }) {
-  const settings = icLinkSettings, MiB = 1048576;
+ * directory (link.rsp, initialization-plan.json, objects); out: a work directory; settings:
+ * icLinkSettings(). Returns the linked program, its entry points and the custom sections it declares. */
+export function linkIcProgram({ toolchain, nodeRuntime, edge, linkWork, out, settings, verbose = false, runtime = jsRuntime }) {
+  const MiB = 1048576;
   if (!edge.sysroot) throw new Error('This edge runtime has no system libraries; the Internet Computer link needs them');
   const tool = name => join(toolchain.prefix, 'bin', executableName(name));
   const stdio = verbose ? ['ignore', 'inherit', 'inherit'] : ['ignore', 'pipe', 'pipe'];
@@ -54,7 +61,8 @@ export function linkIcProgram({ toolchain, nodeRuntime, edge, linkWork, out, ver
   const compile = (source, name, ...flags) => {
     const object = join(out, name);
     run('clang', ['-target', 'wasm64-unknown-emscripten', `--sysroot=${sysroot}`, '-Xclang', '-iwithsysroot/include/compat',
-      '-O2', '-DNDEBUG', '-DLEAN_EMSCRIPTEN', `-DLASM_IC_MAXIMUM_MEMORY=${settings.maximumMiB}`, '-ffunction-sections', '-fdata-sections',
+      '-O2', '-DNDEBUG', '-DLEAN_EMSCRIPTEN', `-DLASM_IC_ADDRESS=uint${settings.addressBits}_t`, `-DLASM_IC_MAXIMUM_MEMORY=${settings.maximumMiB}`,
+      '-ffunction-sections', '-fdata-sections',
       '-ffile-prefix-map=' + here + '=lasm/', '-I', join(nodeRuntime.directory, 'include'), '-I', here, ...flags, '-c', source, '-o', object]);
     return object;
   };
@@ -109,7 +117,7 @@ export function linkIcProgram({ toolchain, nodeRuntime, edge, linkWork, out, ver
   const linkArgs = ['-o', linked, slots, ...inputs, ...host, '--wrap=__cxa_throw', ...libraries,
     `-L${join(edge.sysroot.cache, 'sysroot', 'lib', edge.sysroot.directory)}`, ...systemLibraries.map(name => `-l${name}`),
     '-mwasm64', '--no-entry', '--stack-first', '-z', `stack-size=${settings.stackMiB * MiB}`,
-    `--initial-memory=${settings.initialMiB * MiB}`, `--max-memory=${settings.maximumMiB * MiB}`, '--table-base=1'];
+    `--initial-memory=${settings.initialMiB * MiB}`, ...(settings.addressBits === 64 ? [] : [`--max-memory=${settings.maximumMiB * MiB}`]), '--table-base=1'];
   // LASM_TEST_LINK_EVIDENCE (src/test-switches.mjs): wasm-ld's map too, kept with its output.
   const evidenceMap = linkEvidenceDirectory() && join(out, 'linked.map');
   if (evidenceMap) linkArgs.push(`-Map=${evidenceMap}`);
@@ -122,17 +130,19 @@ export function linkIcProgram({ toolchain, nodeRuntime, edge, linkWork, out, ver
   if (evidenceMap) saveLinkEvidence('ic', { 'linked.wasm': linked, 'link.map': evidenceMap }, { mode: 'ic', args: linkArgs },
     process.env, linkArgs.filter(arg => arg.endsWith('.o')));
 
-  // 4. One thread, no exception handling, 32-bit memory and tables.
-  const lowering = [...inputFeatures, '--strip-eh', '--memory64-lowering', '--table64-lowering'];
+  // 4. One thread, no exception handling, and 32-bit memory and tables unless the module is to have 64 bits.
+  // Where Bun runs Lasm, the module that is run for its metadata has 32 all the same: Bun has no 64-bit memories by default.
+  const to32 = ['--memory64-lowering', '--table64-lowering'], wide = settings.addressBits === 64;
+  const lowering = [...inputFeatures, '--strip-eh', ...(wide ? [] : to32)];
   const strip = ['--strip-debug', '--strip-producers', '--strip-target-features'];
   const isEntry = name => name === 'memory' || name.startsWith('canister_');
   writeFileSync(lowered, keepExports(lowerAtomics(readFileSync(linked)), name => isEntry(name) || name === 'lasm_ic_callback' || name === 'lasm_ic_describe'));
-  run('wasm-opt', [...lowering, '-O0', ...strip, lowered, '-o', described]);
+  run('wasm-opt', [...lowering, ...(wide && runtime === 'bun' ? to32 : []), '-O0', ...strip, lowered, '-o', described]);
 
   // 5. The metadata, then the program without the function that reads it, optimized. wasm-opt empties
   // functions that are only in the table and that no indirect call of their type can reach. The replica
   // calls a call's callbacks there; the export lasm_ic_callback stands for it until the end.
-  const metadata = describeModule(readFileSync(described));
+  const metadata = describeModule(readFileSync(described), settings);
   writeFileSync(lowered, keepExports(readFileSync(lowered), name => isEntry(name) || name === 'lasm_ic_callback'));
   const wasmOptArgs = [...lowering, testUnoptimized() ? '-O0' : settings.optimize, ...strip, lowered, '-o', program];
   run('wasm-opt', wasmOptArgs);

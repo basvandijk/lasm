@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
@@ -24,17 +24,19 @@ const nodeNotices = applicationNotices({ name: 'lean-4.35.0-wasm64', lean: '4.35
 ['Lean', 'Emscripten', 'LLVM libc++', 'musl', 'mimalloc', 'libuv'].map(name => `=== ${name} ===\n${name} licence text\n`).join('\n'));
 const customSections = (bytes, name) => WebAssembly.Module.customSections(new WebAssembly.Module(bytes), name).map(b => Buffer.from(b));
 
+const settings = icLinkSettings(false), wide = icLinkSettings(true);
+
 test('icProgramKey: every input of the program is part of its identity', () => {
-  const base = { result: { signature: 'node' }, edge: { identity: 'edge' }, toolchain: { toolchain: 'clang-20' }, target: 'ic' };
+  const base = { result: { signature: 'node' }, edge: { identity: 'edge' }, toolchain: { toolchain: 'clang-20' }, settings };
   const key = icProgramKey(base);
   assert.equal(icProgramKey({ ...base }), key, 'deterministic');
   const variants = [{ ...base, result: { signature: 'other' } }, { ...base, edge: { identity: 'other' } }, { ...base, toolchain: { toolchain: 'clang-21' } },
-    { ...base, toolchain: undefined }];
+    { ...base, toolchain: undefined }, { ...base, settings: wide }];
   assert.equal(new Set([key, ...variants.map(icProgramKey)]).size, 1 + variants.length, 'each input changes the key');
   assert.equal(icProgramKey({ ...base, toolchain: undefined }), icProgramKey({ ...base, toolchain: {} }));
   // The fields, as the cache identity records them (schema 1).
   const here = new URL('../src/ic/', import.meta.url);
-  assert.equal(key, sha256(JSON.stringify({ schema: 1, target: 'ic', node: 'node', runtime: 'edge', settings: icLinkSettings, toolchain: 'clang-20',
+  assert.equal(key, sha256(JSON.stringify({ schema: 1, target: 'ic', node: 'node', runtime: 'edge', settings, toolchain: 'clang-20',
     sources: Object.fromEntries(icSources.map(file => [file, sha256(readFileSync(new URL(file, here)))])) })));
 });
 
@@ -53,13 +55,13 @@ function linkFixture() {
   const edge = { identity: 'edge', sysroot: { cache: join(base, 'edge-cache'), directory: 'wasm64-emscripten' }, libraries: {} };
   const cached = join(base, 'project/.lake/lasm/applications/0123/signature/dist');
   mkdirSync(cached, { recursive: true });
-  return { base, tools, options: { result: { cached, signature: 'node', linkWork }, nodeRuntime, edge, toolchain, target: 'ic' },
+  return { base, tools, options: { result: { cached, signature: 'node', linkWork }, nodeRuntime, edge, toolchain, settings },
     root: join(base, 'project/.lake/lasm/applications/0123/ic') };
 }
 
 test('linkCachedIcProgram caches the linked program beside the Node build; cachedIcProgram finds it while it is intact', { skip: !posix }, () => {
   const f = linkFixture(), { result } = f.options, key = icProgramKey(f.options);
-  assert.equal(cachedIcProgram(result, 'ic', key), null, 'nothing cached yet');
+  assert.equal(cachedIcProgram(result, key, settings), null, 'nothing cached yet');
   // A staging directory an interrupted build of this process left behind is replaced.
   mkdirSync(join(f.root, `.${key}.${process.pid}.partial`, 'old'), { recursive: true });
   const linked = linkCachedIcProgram({ ...f.options, key }), directory = join(f.root, key);
@@ -69,26 +71,34 @@ test('linkCachedIcProgram caches the linked program beside the Node build; cache
   // Only the program and its record: the link's work directory and the staging directory are gone.
   assert.deepEqual(readdirSync(directory).sort(), ['main.wasm', 'program.json']);
   assert.deepEqual(readdirSync(f.root), [key]);
-  assert.deepEqual(cachedIcProgram(result, 'ic', key), linked);
+  assert.deepEqual(cachedIcProgram(result, key, settings), linked);
   assert.equal(f.tools.calls('wasm-ld').length, 1);
 
   // A newer key supersedes the older program; entries starting with a dot (other builds' staging) stay.
   mkdirSync(join(f.root, '.other.partial'));
   const newer = 'b'.repeat(64), next = linkCachedIcProgram({ ...f.options, key: newer });
   assert.deepEqual(readdirSync(f.root).sort(), ['.other.partial', newer]);
-  assert.equal(cachedIcProgram(result, 'ic', key), null);
-  assert.deepEqual(cachedIcProgram(result, 'ic', newer), next);
+  assert.equal(cachedIcProgram(result, key, settings), null);
+  assert.deepEqual(cachedIcProgram(result, newer, settings), next);
 
   // A changed program, or a record of another key, is not reused.
   const at = join(f.root, newer);
   writeFileSync(join(at, 'main.wasm'), Buffer.concat([readFileSync(join(at, 'main.wasm')), Buffer.from([0])]));
-  assert.equal(cachedIcProgram(result, 'ic', newer), null);
+  assert.equal(cachedIcProgram(result, newer, settings), null);
   const relinked = linkCachedIcProgram({ ...f.options, key: newer });
-  assert.deepEqual(cachedIcProgram(result, 'ic', newer), relinked);
+  assert.deepEqual(cachedIcProgram(result, newer, settings), relinked);
   for (const record of [JSON.stringify({ ...relinked.meta, key: 'c'.repeat(64) }), '{']) {
     writeFileSync(join(at, 'program.json'), record);
-    assert.equal(cachedIcProgram(result, 'ic', newer), null);
+    assert.equal(cachedIcProgram(result, newer, settings), null);
   }
+});
+
+test('a program with 64-bit addresses is cached beside the one with 32-bit addresses', { skip: !posix }, () => {
+  const f = linkFixture(), { result } = f.options, narrow = linkCachedIcProgram({ ...f.options, key: 'a'.repeat(64) });
+  const linked = linkCachedIcProgram({ ...f.options, settings: wide, key: 'b'.repeat(64) });
+  assert.equal(linked.directory, join(dirname(f.root), 'ic-wasm64', 'b'.repeat(64)));
+  assert.deepEqual([cachedIcProgram(result, 'a'.repeat(64), settings), cachedIcProgram(result, 'b'.repeat(64), wide)], [narrow, linked]);
+  assert.equal(cachedIcProgram(result, 'b'.repeat(64), settings), null);
 });
 
 test('linkCachedIcProgram: a failed link leaves the cache as it was; a build without link inputs is an internal error', { skip: !posix }, () => {
@@ -96,7 +106,7 @@ test('linkCachedIcProgram: a failed link leaves the cache as it was; a build wit
   f.tools.fail('wasm-ld', 'wasm-ld: error: stand-in failure\n');
   assert.throws(() => linkCachedIcProgram({ ...f.options, key: 'd'.repeat(64) }), error => /stand-in failure/.test(String(error.stderr)));
   assert.deepEqual(readdirSync(f.root), ['a'.repeat(64)], 'no staging directory is left');
-  assert.deepEqual(cachedIcProgram(f.options.result, 'ic', 'a'.repeat(64)), first);
+  assert.deepEqual(cachedIcProgram(f.options.result, 'a'.repeat(64), settings), first);
   assert.throws(() => linkCachedIcProgram({ ...f.options, result: { ...f.options.result, linkWork: undefined }, key: 'e'.repeat(64) }),
     { message: 'The Internet Computer build needs the Node build\'s link inputs (internal error)' });
 });
@@ -111,7 +121,7 @@ function outputFixture(t, metadata = []) {
   writeFileSync(join(cached, 'THIRD_PARTY_NOTICES.txt'), nodeNotices);
   writeFileSync(join(program, 'main.wasm'), emptyModule);
   const lines = [];
-  return { root, project, lines, options: { target: 'ic', source: join(project, 'Main.lean'), projectDirectory: project,
+  return { root, project, lines, options: { target: 'ic', settings, source: join(project, 'Main.lean'), projectDirectory: project,
     result: { output: cached, cached, signature: 'signature', lean: '4.35.0' }, edge: { manifest: { files: { 'libleanrt.a': 'abc' } } },
     program: { directory: program, meta: { key: 'ic-key', entries: ['canister_query greet'],
       metadata: metadata.map(([name, content]) => ({ name, content: Buffer.from(content).toString('base64') })) } }, log: line => lines.push(line) } };
@@ -129,7 +139,7 @@ test('writeIcOutput: the module with its notices, its compressed copy, the build
   // gzip's header holds no time and no system (RFC 1952: 255, unknown): the same module gives the same file everywhere.
   assert.ok(gunzipSync(compressed).equals(wasm));
   assert.deepEqual([...compressed.subarray(0, 10)], [0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 2, 255]);
-  const info = { schema: 1, target: 'ic', profile: 'ic', nodeBuildSignature: 'signature', lean: '4.35.0', edgeRuntime: { 'libleanrt.a': 'abc' }, link: icLinkSettings,
+  const info = { schema: 1, target: 'ic', profile: 'ic', nodeBuildSignature: 'signature', lean: '4.35.0', edgeRuntime: { 'libleanrt.a': 'abc' }, link: settings,
     programKey: 'ic-key', entries: ['canister_query greet'], metadata: [], wasm: 'main.wasm', sha256: sha256(wasm), compressedSha256: sha256(compressed) };
   assert.deepEqual(built.info, info);
   assert.equal(readFileSync(join(destination, 'build-info.json'), 'utf8'), JSON.stringify(info, null, 2) + '\n');
@@ -142,6 +152,9 @@ test('writeIcOutput: the module with its notices, its compressed copy, the build
   assert.equal(existsSync(join(destination, 'stale.txt')), false);
   assert.ok(readFileSync(join(destination, 'main.wasm.gz')).equals(compressed));
   assert.match(f.lines[1], /^Reused /);
+  // A module with 64-bit addresses says so.
+  assert.deepEqual(writeIcOutput({ ...f.options, settings: wide }).info.link, wide);
+  assert.equal(f.lines[2], f.lines[0].replace(' compressed)', ' compressed; 64-bit addresses)'));
 });
 
 test('writeIcOutput: the metadata becomes custom sections, and the Candid interface main.did, whether it is public or private', t => {

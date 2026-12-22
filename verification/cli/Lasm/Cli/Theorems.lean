@@ -1586,17 +1586,17 @@ theorem unknown_flag_refused : Spec.unknown_flag_refused := by
   intro flag hdash hknown hvalued
   simp only [knownFlags, List.mem_cons, List.not_mem_nil, or_false, not_or] at hknown
   simp only [valuedForm, valuedFlags, List.any_cons, List.any_nil, Bool.or_false, Bool.or_eq_false_iff] at hvalued
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12⟩ := hknown
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩ := hknown
   obtain ⟨v1, v2, v3⟩ := hvalued
   have hv : valuedOf flag = none := by
     simp at v1 v2 v3
-    simp [valuedOf, valuedOption, h10, h11, h12, v1, v2, v3]
+    simp [valuedOf, valuedOption, h11, h12, h13, v1, v2, v3]
   have hm : valuedOf "Main.lean" = none := by simp [valuedOf, valuedOption]
   constructor
   · simp [parseLasmArguments, parseLasmArgumentsWith, parseLasmArgumentsWith.rest, parseLasmArgumentsWith.program, optionLoop, hm,
-      h1, h2, h3, h4, h5, h6, h7, h8, h9, hv, hdash]
+      h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hv, hdash]
   · simp [parseLasmArguments, parseLasmArgumentsWith, parseLasmArgumentsWith.rest, parseLasmArgumentsWith.program, optionLoop,
-      h1, h2, h3, h4, h5, h6, h7, h8, h9, hv, hdash]
+      h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, hv, hdash]
 
 theorem endsWith_iff {s t : String} : s.endsWith t = true ↔ t.toList <:+ s.toList := by
   rw [← String.endsWith_toSlice, String.Slice.endsWith_string_iff, String.copy_toSlice]
@@ -1625,7 +1625,7 @@ theorem runFlags_fields : ∀ (flags : List String) (r : Parsed),
     (runFlags r flags).command = r.command ∧ (runFlags r flags).args? = r.args? ∧ (runFlags r flags).input? = r.input? ∧
     (runFlags r flags).output? = r.output? ∧ (runFlags r flags).allowDev? = r.allowDev? ∧
     (runFlags r flags).suspend? = r.suspend? ∧ (runFlags r flags).bundler? = r.bundler? ∧
-    (runFlags r flags).target? = r.target? ∧
+    (runFlags r flags).wasm64? = r.wasm64? ∧ (runFlags r flags).target? = r.target? ∧
     (runFlags r flags).rebuild? = (if flags.contains "--rebuild" then some true else r.rebuild?) ∧
     (runFlags r flags).verbose? = (if flags.contains "--verbose" then some true else r.verbose?) ∧
     (runFlags r flags).profile? = (if flags.contains "--release" then some "release" else r.profile?)
@@ -1655,16 +1655,17 @@ theorem optionLoop_source {src : String} (hdash : ¬ src.startsWith "-") (r : Pa
     simp [valuedOf, valuedOption, pfx, ne "--target" (by simp), ne "--suspend" (by simp), ne "--output" (by simp)]
   rw [optionLoop]
   simp [ne "--" (by simp), ne "--help" (by simp), ne "-h" (by simp), ne "--rebuild" (by simp), ne "--verbose" (by simp),
-    ne "--dev" (by simp), ne "--release" (by simp), ne "--allow-dev" (by simp), ne "--bundler" (by simp), hv, hd]
+    ne "--dev" (by simp), ne "--release" (by simp), ne "--allow-dev" (by simp), ne "--bundler" (by simp),
+    ne "--wasm64" (by simp), hv, hd]
   rw [optionLoop]
   simp [hr]
 
 theorem finish_run (env : ArgumentsEnv) {src : String} (r : Parsed) (hc : r.command = "run") (ho : r.output? = none)
-    (ha : r.allowDev? = none) (hs : r.suspend? = none) (hb : r.bundler? = none) (ht : r.target? = none)
+    (ha : r.allowDev? = none) (hs : r.suspend? = none) (hb : r.bundler? = none) (hw : r.wasm64? = none) (ht : r.target? = none)
     (hpath : pathLike src = true) (hlean : src.endsWith ".lean" = true) (hjson : src.endsWith ".json" = false) :
     finish env r [src] = .ok { r with input? := some src, profile? := some (r.profile?.getD "dev") } := by
   unfold finish
-  cases r.profile? <;> simp [hc, ho, ha, hs, hb, ht, hpath, hlean, hjson, defaultProfile, checkOptions]
+  cases r.profile? <;> simp [hc, ho, ha, hs, hb, hw, ht, hpath, hlean, hjson, defaultProfile, checkOptions]
 
 theorem run_args_kept : Spec.run_args_kept := by
   intro src flags args hlean hdash hflags
@@ -1694,13 +1695,13 @@ theorem run_args_kept : Spec.run_args_kept := by
   have fields := runFlags_fields flags parseLasmArgumentsWith.start
   rw [hprog, parseLasmArgumentsWith.program, optionLoop_runFlags _ _ _ flags _ hflags (Or.inl rfl),
     optionLoop_source hdash _ args (by rw [fields.1]; rfl)]
-  obtain ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11⟩ := fields
+  obtain ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11, f12⟩ := fields
   dsimp only
-  rw [finish_run env { runFlags parseLasmArgumentsWith.start flags with args? := some args } f1 f4 f5 f6 f7 f8 hpath hlean hjson]
+  rw [finish_run env { runFlags parseLasmArgumentsWith.start flags with args? := some args } f1 f4 f5 f6 f7 f8 f9 hpath hlean hjson]
   refine ⟨_, rfl, f1, rfl, rfl, ?_, ?_, ?_⟩
-  · simp only [Parsed.rebuild, f9]; split <;> simp_all [parseLasmArgumentsWith.start]
-  · simp only [Parsed.verbose, f10]; split <;> simp_all [parseLasmArgumentsWith.start]
-  · simp only [Parsed.profile, f11]; split <;> simp_all [parseLasmArgumentsWith.start]
+  · simp only [Parsed.rebuild, f10]; split <;> simp_all [parseLasmArgumentsWith.start]
+  · simp only [Parsed.verbose, f11]; split <;> simp_all [parseLasmArgumentsWith.start]
+  · simp only [Parsed.profile, f12]; split <;> simp_all [parseLasmArgumentsWith.start]
 
 /-! ## The command line: every parse is known, or refused readably
 
@@ -2150,7 +2151,7 @@ inductive Item where
   | valued (name value : String)
   | pos (w : String)
 
-def flagNames : List String := ["--rebuild", "--verbose", "--dev", "--release", "--allow-dev", "--bundler"]
+def flagNames : List String := ["--rebuild", "--verbose", "--dev", "--release", "--allow-dev", "--bundler", "--wasm64"]
 
 /-- The item a group is, when it is one the loop accepts without stopping. -/
 def itemOf : List String → Option Item
@@ -2178,7 +2179,8 @@ def stepItem (s : St) : Item → Except String St
       if s.1.profile?.any (· ≠ profile) then .error "Choose one of --dev and --release"
       else .ok ({ s.1 with profile? := some profile }, s.2)
     else if f = "--allow-dev" then .ok ({ s.1 with allowDev? := some true }, s.2)
-    else .ok ({ s.1 with bundler? := some true }, s.2)
+    else if f = "--bundler" then .ok ({ s.1 with bundler? := some true }, s.2)
+    else .ok ({ s.1 with wasm64? := some true }, s.2)
   | .valued n v => (setValued s.1 s.2.2 n (some v)).map fun r => (r, s.2.1, n :: s.2.2)
   | .pos w => .ok (s.1, s.2.1 ++ [w], s.2.2)
 
@@ -2200,11 +2202,11 @@ theorem loop_item (r : Parsed) (pos sup : List String) (g rest : List String) (i
       cases h
       have hf := valuedOf_bare hv
       have hne : f ≠ "--" ∧ ¬(f = "--help" ∨ f = "-h") ∧ f ≠ "--rebuild" ∧ f ≠ "--verbose" ∧ ¬(f = "--dev" ∨ f = "--release") ∧
-          f ≠ "--allow-dev" ∧ f ≠ "--bundler" := by
+          f ≠ "--allow-dev" ∧ f ≠ "--bundler" ∧ f ≠ "--wasm64" := by
         rcases hf with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> decide
-      obtain ⟨n1, n2, n3, n4, n5, n6, n7⟩ := hne
+      obtain ⟨n1, n2, n3, n4, n5, n6, n7, n8⟩ := hne
       rw [List.cons_append, List.cons_append, optionLoop]
-      simp only [n1, n2, n3, n4, n5, n6, n7, ite_false, hv, takeValue, stepItem, List.nil_append]
+      simp only [n1, n2, n3, n4, n5, n6, n7, n8, ite_false, hv, takeValue, stepItem, List.nil_append]
       cases setValued r sup n (some v) <;> rfl
     · cases h
   | [w], h =>
@@ -2217,7 +2219,7 @@ theorem loop_item (r : Parsed) (pos sup : List String) (g rest : List String) (i
         rename_i hf
         simp only [flagNames, List.mem_cons, List.not_mem_nil, or_false] at hf
         rw [List.cons_append, List.nil_append, optionLoop]
-        rcases hf with rfl | rfl | rfl | rfl | rfl | rfl
+        rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl
         all_goals simp only [stepItem]
         all_goals first | (simp; done) | (simp; split <;> rfl)
       · rename_i hf
@@ -2225,12 +2227,12 @@ theorem loop_item (r : Parsed) (pos sup : List String) (g rest : List String) (i
         · rename_i n v hv
           cases h
           have hne : w ≠ "--rebuild" ∧ w ≠ "--verbose" ∧ ¬(w = "--dev" ∨ w = "--release") ∧
-              w ≠ "--allow-dev" ∧ w ≠ "--bundler" := by
+              w ≠ "--allow-dev" ∧ w ≠ "--bundler" ∧ w ≠ "--wasm64" := by
             simp only [flagNames, List.mem_cons, List.not_mem_nil, or_false, not_or] at hf; simp [hf]
           simp only [not_or] at hw
-          obtain ⟨n1, n2, n3, n4, n5⟩ := hne
+          obtain ⟨n1, n2, n3, n4, n5, n6⟩ := hne
           rw [List.cons_append, List.nil_append, optionLoop]
-          simp only [hw.1, hw.2.1, hw.2.2, n1, n2, n3, n4, n5, false_or, or_self, ite_false, hv, takeValue, stepItem]
+          simp only [hw.1, hw.2.1, hw.2.2, n1, n2, n3, n4, n5, n6, false_or, or_self, ite_false, hv, takeValue, stepItem]
           cases setValued r sup n (some v) <;> rfl
         · cases h
         · split at h
@@ -2238,12 +2240,12 @@ theorem loop_item (r : Parsed) (pos sup : List String) (g rest : List String) (i
           · cases h
             rename_i hv hd
             have hne : w ≠ "--rebuild" ∧ w ≠ "--verbose" ∧ ¬(w = "--dev" ∨ w = "--release") ∧
-                w ≠ "--allow-dev" ∧ w ≠ "--bundler" := by
+                w ≠ "--allow-dev" ∧ w ≠ "--bundler" ∧ w ≠ "--wasm64" := by
               simp only [flagNames, List.mem_cons, List.not_mem_nil, or_false, not_or] at hf; simp [hf]
             simp only [not_or] at hw
-            obtain ⟨n1, n2, n3, n4, n5⟩ := hne
+            obtain ⟨n1, n2, n3, n4, n5, n6⟩ := hne
             rw [List.cons_append, List.nil_append, optionLoop]
-            simp [hw.1, hw.2.1, hw.2.2, n1, n2, n3, n4, n5, hv, hd, stepItem]
+            simp [hw.1, hw.2.1, hw.2.2, n1, n2, n3, n4, n5, n6, hv, hd, stepItem]
 
 theorem startsWith_iff' {s t : String} : s.startsWith t = true ↔ t.toList <+: s.toList := by
   rw [← String.startsWith_toSlice, String.Slice.startsWith_string_iff, String.copy_toSlice]
@@ -2305,16 +2307,16 @@ theorem itemOf_joined (g : List String) (hg : OptionGroup g) : itemOf (joined g)
       simp only [joined, valuedFlags, List.mem_cons, List.not_mem_nil, or_false]; rw [if_pos hg]
     rw [hj]
     simp only [itemOf, hv]
-    have hne : ∀ t ∈ ["--", "--help", "-h", "--rebuild", "--verbose", "--dev", "--release", "--allow-dev", "--bundler"],
+    have hne : ∀ t ∈ ["--", "--help", "-h", "--rebuild", "--verbose", "--dev", "--release", "--allow-dev", "--bundler", "--wasm64"],
         f ++ "=" ++ v ≠ t := by
       intro t ht
       rcases hg with rfl | rfl | rfl <;>
         simp only [List.mem_cons, List.not_mem_nil, or_false] at ht <;>
-        rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+        rcases ht with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
         exact app_ne v (by decide)
     simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at hne
-    obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9⟩ := hne
-    simp [h1, h2, h3, flagNames, h4, h5, h6, h7, h8, h9, valuedOf_joined v hv]
+    obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10⟩ := hne
+    simp [h1, h2, h3, flagNames, h4, h5, h6, h7, h8, h9, h10, valuedOf_joined v hv]
   | [w], _ => rfl
 
 
@@ -2525,7 +2527,8 @@ def flagRes (r : Parsed) (f : String) : Except String Parsed :=
     if r.profile?.any (· ≠ profile) then .error "Choose one of --dev and --release"
     else .ok { r with profile? := some profile }
   else if f = "--allow-dev" then .ok { r with allowDev? := some true }
-  else .ok { r with bundler? := some true }
+  else if f = "--bundler" then .ok { r with bundler? := some true }
+  else .ok { r with wasm64? := some true }
 
 theorem stepItem_flag (s : St) (f : String) : stepItem s (.flag f) = (flagRes s.1 f).map fun r => (r, s.2) := by
   simp only [stepItem, flagRes]

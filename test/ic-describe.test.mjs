@@ -12,25 +12,27 @@ const section = (id, body) => [id, ...u32(body.length), ...body];
 const vec = items => [...u32(items.length), ...items.flat()];
 const name = text => { const bytes = [...Buffer.from(text)]; return [...u32(bytes.length), ...bytes]; };
 const I32 = 0x7f, I64 = 0x7e;
-const i32 = value => [0x41, ...s32(value)], call = index => [0x10, ...u32(index)], drop = 0x1a, unreachable = 0x00;
+const i32 = value => [0x41, ...s32(value)], i64 = value => [0x42, ...s32(value)], call = index => [0x10, ...u32(index)], drop = 0x1a, unreachable = 0x00;
 const le32 = value => [value & 255, value >>> 8 & 255, value >>> 16 & 255, value >>> 24 & 255];
 
 /** A module with a memory of 32 pages, `data` ([[address, bytes]]), `imports`
- * ([[name, parameters, results]] of ic0) and an export lasm_ic_describe with the body `code`. */
-function moduleWith({ code, imports = [], data = [] }) {
-  const types = [...imports.map(([, parameters, results]) => [0x60, ...vec(parameters.map(t => [t])), ...vec(results.map(t => [t]))]), [0x60, 0, 1, I32]];
+ * ([[name, parameters, results]] of ic0) and an export lasm_ic_describe with the body `code`.
+ * With `wide`, its addresses have 64 bits. */
+function moduleWith({ code, imports = [], data = [], wide = false }) {
+  const types = [...imports.map(([, parameters, results]) => [0x60, ...vec(parameters.map(t => [t])), ...vec(results.map(t => [t]))]), [0x60, 0, 1, wide ? I64 : I32]];
   const body = [0, ...code, 0x0b];
   return Uint8Array.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, ...section(1, vec(types)),
     ...(imports.length ? section(2, vec(imports.map(([field], i) => [...name('ic0'), ...name(field), 0, ...u32(i)]))) : []),
-    ...section(3, vec([u32(imports.length)])), ...section(5, vec([[0, 32]])),
+    ...section(3, vec([u32(imports.length)])), ...section(5, vec([[wide ? 4 : 0, 32]])),
     ...section(7, vec([[...name('memory'), 2, 0], [...name('lasm_ic_describe'), 0, ...u32(imports.length)]])),
     ...section(10, vec([[...u32(body.length), ...body]])),
-    ...(data.length ? section(11, vec(data.map(([address, bytes]) => [0, ...i32(address), 0x0b, ...u32(bytes.length), ...bytes]))) : [])]);
+    ...(data.length ? section(11, vec(data.map(([address, bytes]) => [0, ...(wide ? i64 : i32)(address), 0x0b, ...u32(bytes.length), ...bytes]))) : [])]);
 }
 /** What lasm_ic_describe (src/ic/lasm_ic.c) leaves in memory for these sections, at 64: the address and size of the list, at 128. */
-function described(sections) {
+function described(sections, wide = false) {
+  const number = value => [...le32(value), ...(wide ? le32(0) : [])];
   const blob = [...le32(sections.length), ...sections.flatMap(([title, content]) => [title, content].flatMap(part => { const bytes = [...Buffer.from(part)]; return [...le32(bytes.length), ...bytes]; }))];
-  return { code: i32(64), data: [[64, [...le32(128), ...le32(blob.length)]], [128, blob]] };
+  return { code: (wide ? i64 : i32)(64), data: [[64, [...number(128), ...number(blob.length)]], [128, blob]], wide };
 }
 const read = sections => describeModule(moduleWith(described(sections)));
 
@@ -85,4 +87,15 @@ test('a program that traps, or does something that only a canister can, stops th
     assert.throws(() => describeModule(moduleWith({ code, imports: [[field, parameters, results]], data: described([]).data })), { message: `${stopped}ic0.${field} was called by an initializer. `
       + 'While Lasm reads a canister\'s metadata there is no Internet Computer behind the System API: make this call from an entry point, for example canister_init' });
   }
+});
+
+test('a module with 64-bit addresses gives and takes addresses and sizes of 64 bits', () => {
+  const settings = { addressBits: 64 }, { data } = described([], true), content = Buffer.from([0, 255]);
+  const run = options => describeModule(moduleWith({ data, ...options, wide: true }), settings);
+  assert.deepEqual(run(described([['icp:public a', content], ['icp:private b', '']], true)), [{ name: 'icp:public a', content }, { name: 'icp:private b', content: Buffer.alloc(0) }]);
+  for (const [field, parameters] of [['msg_arg_data_size', []], ['env_var_count', []], ['env_var_value_size', [I64, I64]]])
+    assert.deepEqual(run({ code: [...parameters.flatMap(() => i64(7)), ...call(0), ...i64(64), 0x7c], imports: [[field, parameters, [I64]]] }), [], field);
+  assert.deepEqual(run({ code: [...i64(128), ...call(0), ...i64(64)], imports: [['canister_cycle_balance128', [I64], []]], data: described([['', '']], true).data }), []);
+  assert.throws(() => run({ code: [...i64(256), ...i64(6), ...call(0), unreachable], imports: [['trap', [I64, I64], []]], data: [[256, [...Buffer.from('reason')]]] }),
+    { message: 'The canister stopped while it was started at build time to read its metadata: reason' });
 });

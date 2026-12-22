@@ -4,10 +4,11 @@
 //   - examples/ic, a canister with a query, an update and a counter that outlasts upgrades;
 //   - test/fixtures/ic-abi, the target's conformance checks: the names of methods, the
 //     canister's life, calls and their callbacks (also after an upgrade and after a
-//     return to a snapshot), errors, output, clocks, tasks, stable memory. Its module
-//     imports every function of src/ic/ic0.h, so the replica checks each one's name and
-//     type when it installs the module. A report of computations is compared with native
-//     Lean's (`lean --run`) and with the Node build's;
+//     return to a snapshot), errors, output, clocks, tasks, stable memory. All of them
+//     with 32-bit and with 64-bit addresses (--wasm64). Its module imports every function
+//     of src/ic/ic0.h, so the replica checks each one's name and type when it installs the
+//     module. A report of computations is compared with native Lean's (`lean --run`) and
+//     with the Node build's;
 //   - the module: its exports, that a second build reuses it, and that the same program
 //     gives the same bytes in another directory;
 //   - sizes and instructions, written to WORK/ic-results.json.
@@ -57,24 +58,28 @@ for (const [directory, label] of [[example, 'example'], [abi, 'ic-abi']]) {
   lasm(directory, ['build', 'Main.lean', '--target', 'ic'], label);
   Object.assign(results.builds[label], { bytes: moduleOf(directory).length, gzipBytes: readFileSync(join(directory, 'ic/main.wasm.gz')).length });
 }
-const first = moduleOf(example);
+const first = moduleOf(example), narrow = moduleOf(abi);
+lasm(abi, ['build', 'Main.lean', '--target', 'ic', '--wasm64', '--output', 'ic-wasm64'], 'ic-abi-wasm64');
+const wide = readFileSync(join(abi, 'ic-wasm64/main.wasm'));
+Object.assign(results.builds['ic-abi-wasm64'], { bytes: wide.length, gzipBytes: readFileSync(join(abi, 'ic-wasm64/main.wasm.gz')).length });
 lasm(example, ['build', 'Main.lean', '--target', 'ic'], 'example-cached');
 lasm(elsewhere, ['build', 'Main.lean', '--target', 'ic'], 'example-elsewhere');
 lasm(abi, ['build', 'Main.lean'], 'ic-abi-node');
 
 await check('a second build reuses the program', () => {
-  assert.deepEqual(moduleOf(example), first);
+  assert.ok(moduleOf(example).equals(first)); // not deepEqual: for the difference of two modules Node needs more memory than there is
   assert.ok(results.builds['example-cached'].seconds < results.builds.example.seconds);
 });
 await check('the same program gives the same bytes in another directory', () => assert.ok(moduleOf(elsewhere).equals(first)));
 await check('the module imports the System API and exports the entry points', () => {
   const functions = [...readFileSync(join(root, 'src/ic/ic0.h'), 'utf8').matchAll(/\bic0_(\w+)\(/g)].map(match => match[1]);
-  const module = new WebAssembly.Module(moduleOf(abi));
-  assert.deepEqual(WebAssembly.Module.imports(module).map(({ module, name }) => `${module}.${name}`).sort(), functions.map(name => `ic0.${name}`).sort());
+  const imported = bytes => WebAssembly.Module.imports(new WebAssembly.Module(bytes)).map(({ module, name }) => `${module}.${name}`).sort();
+  for (const bytes of [narrow, wide]) assert.deepEqual(imported(bytes), functions.map(name => `ic0.${name}`).sort());
   const declared = [...readFileSync(join(abi, 'Main.lean'), 'utf8').matchAll(/^@\[export (canister_\w+)\]/gm)].map(match => match[1]);
   const method = symbol => symbol.replace(/^canister_(composite_query|query|update)_hex__(\w+)$/, (_, kind, hex) => `canister_${kind} ${Buffer.from(hex, 'hex')}`)
     .replace(/^canister_(composite_query|query|update)__/, 'canister_$1 ');
-  assert.deepEqual(WebAssembly.Module.exports(module).map(({ name }) => name).sort(), ['memory', ...declared.map(method)].sort());
+  for (const bytes of [narrow, wide])
+    assert.deepEqual(WebAssembly.Module.exports(new WebAssembly.Module(bytes)).map(({ name }) => name).sort(), ['memory', ...declared.map(method)].sort());
 });
 
 // ---- Computations, on native Lean, on Node and in the canister ----
@@ -93,29 +98,48 @@ await check('on Node, computations are native Lean\'s, and a call of the System 
   assert.match(called.stderr, /available only in a canister \(lasm build --target ic\): ic0\.time/);
 });
 
+// PocketIC 16.1.0 gives a module with 64-bit addresses 6 GiB, and the network 18 since December 2026. Node gives it 16.
+await check('a heap of more than PocketIC has, in Node (--wasm64)', () => {
+  const module = new WebAssembly.Module(wide), argument = Buffer.from('12');
+  let memory, answer = '';
+  const bytes = (address, size) => Buffer.from(memory.buffer, Number(address), Number(size));
+  const system = { msg_arg_data_size: () => BigInt(argument.length), msg_arg_data_copy(to, from, size) { argument.copy(bytes(to, size), 0, Number(from)); },
+    msg_reply_data_append(address, size) { answer += bytes(address, size); }, msg_reply() {}, debug_print() {}, time: () => 0n, performance_counter: () => 0n,
+    trap(address, size) { throw new Error(String(bytes(address, size))); } };
+  const { exports } = new WebAssembly.Instance(module, { ic0: Object.fromEntries(WebAssembly.Module.imports(module)
+    .map(({ name }) => [name, system[name] ?? (() => { throw new Error(`ic0.${name} was called`); })])) });
+  memory = exports.memory;
+  exports.canister_init();
+  exports['canister_update reserve']();
+  assert.equal(answer, '0');
+  assert.ok(memory.buffer.byteLength > 12 * 2 ** 30);
+});
+
 // ---- In PocketIC ----
 const pic = await startPocketIc(server);
 const text = async answer => String(await answer);
 const install = async (wasm, argument) => { const canister = await pic.create(); await canister.install(wasm, 'install', argument); return canister; };
-const abiModule = moduleOf(abi);
-try {
-  await check('examples/ic', async () => {
-    const canister = await install(first), candid = (type, ...bytes) => Buffer.from([...Buffer.from('DIDL'), 0, 1, type, ...bytes]);
-    const word = value => { const bytes = Buffer.from(value); return candid(0x71, bytes.length, ...bytes); };
-    assert.deepEqual(await canister.query('greet', word('Jürgen')), word('Hello, Jürgen!'));
-    assert.deepEqual(await canister.update('add', candid(0x7d, 0xac, 0x02)), candid(0x7d, 0xac, 0x02)); // 300
-    // 2^70, which takes 11 bytes of LEB128.
-    assert.deepEqual(await canister.update('add', candid(0x7d, ...Array(10).fill(0x80), 0x01)), candid(0x7d, 0xac, 0x82, ...Array(8).fill(0x80), 0x01));
-    await canister.install(first, 'upgrade');
-    assert.deepEqual(await canister.query('get'), candid(0x7d, 0xac, 0x82, ...Array(8).fill(0x80), 0x01));
-    await assert.rejects(canister.update('add', word('three')), /uncaught exception: the argument is not \(a nat\)/);
-    assert.deepEqual((await canister.logs()).slice(0, 2), ['ready', 'ready']);
-    const [candidSection] = WebAssembly.Module.customSections(new WebAssembly.Module(first), 'icp:public candid:service');
-    assert.equal(Buffer.from(candidSection).toString(), readFileSync(join(example, 'ic/main.did'), 'utf8'));
-  });
-
+const canisterEvents = async of => String(await of.query('events'));
+const unknown = /this responds to a call that the canister does not know/;
+const checkExample = () => check('examples/ic', async () => {
+  const canister = await install(first), candid = (type, ...bytes) => Buffer.from([...Buffer.from('DIDL'), 0, 1, type, ...bytes]);
+  const word = value => { const bytes = Buffer.from(value); return candid(0x71, bytes.length, ...bytes); };
+  assert.deepEqual(await canister.query('greet', word('Jürgen')), word('Hello, Jürgen!'));
+  assert.deepEqual(await canister.update('add', candid(0x7d, 0xac, 0x02)), candid(0x7d, 0xac, 0x02)); // 300
+  // 2^70, which takes 11 bytes of LEB128.
+  assert.deepEqual(await canister.update('add', candid(0x7d, ...Array(10).fill(0x80), 0x01)), candid(0x7d, 0xac, 0x82, ...Array(8).fill(0x80), 0x01));
+  await canister.install(first, 'upgrade');
+  assert.deepEqual(await canister.query('get'), candid(0x7d, 0xac, 0x82, ...Array(8).fill(0x80), 0x01));
+  await assert.rejects(canister.update('add', word('three')), /uncaught exception: the argument is not \(a nat\)/);
+  assert.deepEqual((await canister.logs()).slice(0, 2), ['ready', 'ready']);
+  const [candidSection] = WebAssembly.Module.customSections(new WebAssembly.Module(first), 'icp:public candid:service');
+  assert.equal(Buffer.from(candidSection).toString(), readFileSync(join(example, 'ic/main.did'), 'utf8'));
+});
+/** The conformance checks of a module of the fixture. PocketIC gives it a heap of `heap` GiB, with room for `blocks` blocks
+ * (its method `keep`), but not for 1000 more. Its addresses reach `reach` GiB. */
+async function checkFixture(abiModule, { heap, blocks, reach, check }) {
   const canister = await install(abiModule, 'first'), other = await install(abiModule, 'other');
-  const events = async (of = canister) => String(await of.query('events'));
+  const events = (of = canister) => canisterEvents(of);
 
   await check('the canister\'s life', async () => {
     assert.equal(await events(), 'main init(first)');
@@ -153,12 +177,14 @@ try {
     assert.equal(await events(small), 'main init() on_low_wasm_memory');
   });
 
-  await check('a heap of up to 4 GiB', async () => {
+  await check(`a heap of up to ${heap} GiB`, async () => {
     const large = await install(abiModule);
-    await large.configure({ wasm_memory_limit: 4096 * MiB });
-    for (let kept = 250; kept <= 1500; kept += 250) assert.equal(await text(large.update('keep', '250')), `${kept} true`);
+    await large.configure({ wasm_memory_limit: heap * 1024 * MiB });
+    for (let kept = 250; kept <= blocks; kept += 250) assert.equal(await text(large.update('keep', '250')), `${kept} true`);
     await assert.rejects(large.update('keep', '1000'), /out of memory/);
-    assert.equal(await text(large.update('keep', '0')), '1500 true');
+    assert.equal(await text(large.update('keep', '0')), `${blocks} true`);
+    // With 64-bit addresses the last block is beyond 4 GiB, and the System API gets its address.
+    assert.ok((await large.query('last_block')).equals(Buffer.concat([Buffer.alloc(512 * 1024 - 1, 7), Buffer.of((blocks - 1) % 256)])));
   });
 
   await check('methods whose names are not C identifiers', async () => {
@@ -235,7 +261,7 @@ try {
   });
 
   await check('responses to calls that the heap does not know', async () => {
-    const waiting = await install(abiModule), unknown = /this responds to a call that the canister does not know/;
+    const waiting = await install(abiModule);
     const upgraded = await waiting.submit('hold');
     await pic.tick(2);
     await waiting.install(abiModule, 'upgrade');
@@ -260,9 +286,11 @@ try {
       ['exit', panic, /The program called exit\(3\)/], ['recursion', trapped, /stack overflow/], ['memory', panic, /out of memory/],
       ['wait', panic, /waits for something that cannot happen during this message execution/], ['sleep', panic, /IO\.sleep: a canister cannot wait/],
       ['stable read', trapped, /stable memory out of bounds/], ['stable write', panic, /a write to stable memory from outside the array/],
-      ['large read', panic, /a read of stable memory larger than a canister's heap/],
     ]) await assert.rejects(canister.update('fail', way), error => { assert.match(error.message, message, way); assert.equal(error.errorCode, errorCode, way); return true; });
     assert.equal(await events(), before);
+    // The smallest read that is refused before there is an array for it.
+    await assert.rejects(canister.update('read_stable', String(reach * 2 ** 30)), /a read of stable memory larger than a canister's heap/);
+    await assert.rejects(canister.update('read_stable', String(reach * 2 ** 30 - 1)), /out of memory/);
   });
 
   await check('what a canister does not have is an error that a program can catch', async () => {
@@ -295,7 +323,22 @@ try {
   await check('computations are native Lean\'s', async () => assert.equal(await text(canister.query('report')) + '\n', native.stdout));
 
   const [start, empty, report] = (await text(canister.query('instructions'))).split(' ').map(Number);
-  results.instructions = { start, empty, report };
+  return { start, empty, report };
+}
+try {
+  await checkExample();
+  results.instructions['32-bit'] = await checkFixture(narrow, { heap: 4, blocks: 1500, reach: 4, check });
+  results.instructions['64-bit'] = await checkFixture(wide, { heap: 6, blocks: 2500, reach: 32, check: (name, run) => check(`${name} (--wasm64)`, run) });
+  await check('an upgrade to 64-bit addresses, and back; the response to a call from before does no harm', async () => {
+    const canister = await install(narrow, 'narrow');
+    for (const [module, argument] of [[wide, 'wide'], [narrow, 'narrow']]) {
+      const before = await canisterEvents(canister), held = await canister.submit('hold');
+      await pic.tick(2);
+      await canister.install(module, 'upgrade', argument);
+      await assert.rejects(canister.result(held), unknown);
+      assert.equal(await canisterEvents(canister), `main post_upgrade(${argument}) after [${before} pre_upgrade]`);
+    }
+  });
 } finally { await pic.close(); }
 
 results.finished = new Date().toISOString();

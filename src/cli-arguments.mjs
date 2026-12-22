@@ -38,7 +38,7 @@ export function targetHint(value) {
 export const cliUsage = `Usage: lasm <Main.lean> [--release] [-- arguments…]
        lasm run <Main.lean> [--release] [-- arguments…]
        lasm dev [Main.lean] [--target TARGET[,TARGET…]] [--release] [--no-run] [-- arguments…]
-       lasm build <Main.lean> [--target ${buildTargets.join('|')}] [--output PATH] [--dev] [--allow-dev] [--suspend none|jspi] [--bundler]
+       lasm build <Main.lean> [--target ${buildTargets.join('|')}] [--output PATH] [--dev] [--allow-dev] [--suspend none|jspi] [--bundler] [--wasm64]
        lasm init <directory> [--template NAME] [--deploy TARGET]…
        lasm editor [project-directory]
        lasm cache repair
@@ -49,6 +49,7 @@ and lasm dev --help show their own options and targets.
 dist/); with every other target what is deployed (default: the platform's own
 place, such as workers/, wasi/ or lambda.zip). The Node build those are made
 from stays in the build cache.
+--wasm64 (ic): 64-bit addresses, for a heap of 18 GiB instead of 4, at twice the price per instruction.
 Profiles: lasm build makes release builds (optimized, byte-reproducible, for
 deployment); --dev skips the size optimizations for a faster build. lasm run
 (lasm Main.lean) and lasm dev make dev builds; --release makes a release build.
@@ -93,6 +94,8 @@ export function parseLasmArguments(argv) {
     if (token === '--allow-dev') { result.allowDev = true; continue; }
     // --bundler (browser): the output is input to a bundler (Vite, esbuild, webpack): npm imports stay imports.
     if (token === '--bundler') { result.bundler = true; continue; }
+    // --wasm64 (ic): the module keeps its 64-bit addresses, which are lowered to 32 bits otherwise.
+    if (token === '--wasm64') { result.wasm64 = true; continue; }
     // --flag=VALUE: the value is everything after `=`, line breaks included (the s flag).
     const target = /^--target(?:=(.*))?$/s.exec(token);
     if (target) {
@@ -141,6 +144,7 @@ export function parseLasmArguments(argv) {
     throw new Error('--allow-dev applies to lasm build --target <platform>');
   if (result.suspend !== undefined && result.target !== 'browser') throw new Error('--suspend applies to lasm build --target browser');
   if (result.bundler && result.target !== 'browser') throw new Error('--bundler applies to lasm build --target browser');
+  if (result.wasm64 && result.target !== 'ic') throw new Error('--wasm64 applies to lasm build --target ic');
   if (result.command === 'build') {
     // The default target is the runtime the CLI runs on: node, bun or deno.
     result.target ??= jsRuntime;
