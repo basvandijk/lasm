@@ -165,15 +165,22 @@ export async function buildEdge(input, target, buildOptions, verbose, { build, l
   return writeEdgeOutput({ target, source, projectDirectory, result, edge: found.edge, program, output, cacheHit: !!found.cached, log }).output;
 }
 
-/** WASI targets (docs/WASI.md): the program relinked as a standard WASI
- * module with Lasm's C WASI host. Like edge builds, an unchanged Node build
- * reuses its cached program; otherwise the build keeps its link inputs. */
-async function buildWasi(input, target, buildOptions, verbose) {
+/** The steps of buildHosted that are the target's own, and its name in their messages. */
+async function hostedTarget(target) {
+  const { wasiProgramKey, cachedWasiProgram, linkCachedWasiProgram, writeWasiOutput } = await import('./wasi/wasi-build.mjs');
+  return { platform: { fastly: 'Fastly Compute', 'wasi-http': 'wasi-http' }[target] ?? 'WASI',
+    programKey: wasiProgramKey, cachedProgram: cachedWasiProgram, linkCachedProgram: linkCachedWasiProgram, writeOutput: writeWasiOutput };
+}
+
+/** Targets with a C host in place of JavaScript: the program relinked as a standard
+ * WASI module with Lasm's C WASI host (docs/WASI.md). Like edge builds, an unchanged
+ * Node build reuses its cached program; otherwise the build keeps its link inputs. */
+async function buildHosted(input, target, buildOptions, verbose) {
   const { rm } = await import('node:fs/promises');
   const { dirname, resolve } = await import('node:path');
   const { buildApplicationWithProgress } = await import('./application-build-client.mjs');
   const { edgeRuntime } = await import('./edge/edge-runtime.mjs');
-  const { wasiProgramKey, cachedWasiProgram, linkCachedWasiProgram, writeWasiOutput } = await import('./wasi/wasi-build.mjs');
+  const { platform, programKey, cachedProgram, linkCachedProgram, writeOutput } = await hostedTarget(target);
   const { provisionLinkToolchain } = await import('./managed-link-toolchain.mjs');
   const { applicationRuntime } = await import('./application-runtime.mjs');
   const { selectLeanVersion, toolchainCatalog } = await import('./managed-lean.mjs');
@@ -181,30 +188,30 @@ async function buildWasi(input, target, buildOptions, verbose) {
   const source = resolve(input), projectDirectory = findApplicationProject(source) ?? dirname(source);
   const selection = await selectLeanVersion(source);
   const nodeRuntime = await applicationRuntime({ ...selection, commit: toolchainCatalog.lean[selection.version].commit });
-  // --output names the WASI directory; the Node build it relinks stays in its cache entry.
+  // --output names the target's directory; the Node build it relinks stays in its cache entry.
   const { output, ...nodeOptions } = buildOptions;
   buildOptions = nodeOptions;
   let result = await buildApplicationWithProgress(input, { ...buildOptions, keepLinkWork: 'if-built' });
   const log = message => console.error('[lasm] ' + message);
   const edge = await edgeRuntime(nodeRuntime, { log });
   const toolchain = await provisionLinkToolchain({ log });
-  const key = wasiProgramKey({ result, edge, toolchain, target });
-  const cached = cachedWasiProgram(result, target, key);
+  const key = programKey({ result, edge, toolchain, target });
+  const cached = cachedProgram(result, target, key);
   let program = cached;
   if (program && result.linkWork && !process.env.LASM_KEEP_LINK_WORK) await rm(result.linkWork, { recursive: true, force: true });
   if (!program) {
     // A Node build reused from its cache kept no link inputs: link it again.
     if (!result.linkWork) result = await buildApplicationWithProgress(input, { ...buildOptions, keepLinkWork: true });
     try {
-      console.error(`[lasm] Linking for ${{ fastly: 'Fastly Compute', 'wasi-http': 'wasi-http' }[target] ?? 'WASI'}…`);
-      const stopTicker = (await import('./elapsed-ticker.mjs')).startElapsedTicker(`Linking for ${{ fastly: 'Fastly Compute', 'wasi-http': 'wasi-http' }[target] ?? 'WASI'}`);
-      try { program = linkCachedWasiProgram({ result, nodeRuntime, edge, toolchain, target, key, verbose }); }
+      console.error(`[lasm] Linking for ${platform}…`);
+      const stopTicker = (await import('./elapsed-ticker.mjs')).startElapsedTicker(`Linking for ${platform}`);
+      try { program = linkCachedProgram({ result, nodeRuntime, edge, toolchain, target, key, verbose }); }
       finally { stopTicker(); }
     } finally {
       if (result.linkWork && !process.env.LASM_KEEP_LINK_WORK) await rm(result.linkWork, { recursive: true, force: true });
     }
   }
-  return writeWasiOutput({ target, source, projectDirectory, result, edge, program, output, cacheHit: !!cached });
+  return writeOutput({ target, source, projectDirectory, result, edge, program, output, cacheHit: !!cached });
 }
 
 /** A missing Lean source: say where Lasm looked and which sources are there. */
@@ -260,7 +267,7 @@ export async function runApplicationCli(argv) {
   if (target && !['node', 'bun', 'deno', 'wasi', 'browser'].includes(target) && options.profile === 'dev' && !allowDev)
     throw new Error(`lasm build --dev --target ${target}: dev builds are not for deployment. Drop --dev, or add --allow-dev to package a dev build anyway.`);
   if ((await import('./wasi/wasi-build.mjs')).wasiTargets[target]) {
-    await buildWasi(options.input, target, buildOptions, options.verbose);
+    await buildHosted(options.input, target, buildOptions, options.verbose);
     await editor();
     return 0;
   }
