@@ -7,8 +7,10 @@
 // run in-process (test/fixtures/link-stand-ins/programs.mjs).
 import test, { describe } from 'node:test';
 import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
+import { syncBuiltinESMExports } from 'node:module';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { linkApplication, initializerStubs } from '../src/application-link.mjs';
 import { project, nodeSdk, emccSdk, mainModule, trivialModule, specializedIdentity } from './fixtures/link-stand-ins/application.mjs';
 import { expandResponseFiles, wasmObject, archive } from './fixtures/link-stand-ins/toolchain.mjs';
@@ -395,6 +397,7 @@ test('Node driver failures: diagnostics are captured unless verbose; a probe\'s 
   const loud = await captured(() => build(p, toolchain, { initialization: 'all', verbose: true }));
   assert.equal(loud.result.status, 1);
   assert.equal(loud.result.stderr, null);
+  assert.equal((loud.output + loud.result.message).split('error: stand-in diagnostic for Helper').length, 2, 'shown once');
   // The delivered link fails.
   const q = project({ runtime: { identity: specializedIdentity } });
   const linker = nodeSdk(q.base);
@@ -595,4 +598,53 @@ test('a compiler with many warnings: the build succeeds and does not show them',
   assert.equal(requirements.mode, 'static');
   assert.deepEqual(requirements.initializationPlan, { units: 4, kept: 3, skipped: 1 });
   assert.ok(toolchain.tools.calls('clang').some(args => args.includes(native)));
+});
+
+/** Runs `run` with clang processes that take `milliseconds(file)` for a C file: its result or error, and how many ran at
+ * the same time at most, and still when it ended. */
+async function timedCompiles(milliseconds, run) {
+  const { execFile } = childProcess;
+  let running = 0, most = 0;
+  childProcess.execFile = function (file, args, options, callback) {
+    if (basename(file) !== 'clang') return execFile.apply(this, arguments);
+    most = Math.max(most, ++running);
+    return execFile.call(this, file, args, options, (...outcome) => setTimeout(() => { running--; callback(...outcome); }, milliseconds(basename(source(args)))));
+  };
+  syncBuiltinESMExports();
+  try { return { result: await run().catch(error => error), most, running }; }
+  finally { childProcess.execFile = execFile; syncBuiltinESMExports(); }
+}
+
+test('the program\'s modules compile beside each other, up to the build\'s job count, with the same result for any', { skip: !posix }, async () => {
+  const p = project({ extra: ['A', 'B', 'C', 'D', 'E'].map(name => [`${name}.c`, trivialModule(name)]), runtime: { identity: specializedIdentity } });
+  const objects = work => p.sources.map((_, index) => join(work, `module-${index}.o`));
+  const built = [];
+  for (const [jobs, expected] of [['1', 1], ['3', 3], ['99', 7]]) {
+    const toolchain = nodeSdk(p.base), work = freshWork(p, `jobs-${jobs}`), stages = [];
+    toolchain.sdk.env.LASM_BUILD_JOBS = jobs;
+    // The first module is the last to finish.
+    const { result, most } = await timedCompiles(name => name === 'Main.c' ? 20 : 1,
+      () => build(p, toolchain, { work, initialization: 'all', progress: item => stages.push(item.stage) }));
+    assert.equal(result.mode, 'static', jobs);
+    assert.equal(most, expected, jobs);
+    // Announced and linked in the program's order.
+    assert.deepEqual(stages.slice(0, 7), p.sources.map((_, index) => `Compiling application module ${index + 1} of 7`), jobs);
+    assert.deepEqual(toolchain.tools.calls('wasm-ld').at(-1).filter(arg => /module-\d+\.o$/.test(arg)), objects(work), jobs);
+    built.push(objects(work).map(file => readFileSync(file)));
+  }
+  assert.deepEqual(built[1], built[0]);
+  assert.deepEqual(built[2], built[0]);
+});
+
+test('modules that do not compile: the error is the first one\'s, and the build ends when no compile runs any more', { skip: !posix }, async () => {
+  const broken = name => [`${name}.c`, `#error stand-in diagnostic for ${name}\n`], valid = name => [`${name}.c`, trivialModule(name)];
+  const p = project({ extra: [broken('A'), valid('B'), broken('C'), valid('D'), valid('E')], runtime: { identity: specializedIdentity } });
+  const toolchain = nodeSdk(p.base), objectCache = join(p.base, 'objects');
+  toolchain.sdk.env.LASM_BUILD_JOBS = '5';
+  // C fails while A, which is before it, still compiles.
+  const { result, most, running } = await timedCompiles(name => name === 'C.c' ? 1 : 20, () => build(p, toolchain, { objectCache }));
+  assert.match(String(result.stderr), /A\.c:1:2: error: stand-in diagnostic for A/);
+  assert.deepEqual({ most, running }, { most: 5, running: 0 });
+  assert.deepEqual(toolchain.tools.calls('clang').map(args => basename(source(args))), ['Main.c', 'Helper.c', 'A.c', 'B.c', 'C.c'], 'no other module is started');
+  assert.equal(readdirSync(objectCache).filter(name => name.endsWith('.o')).length, 3, 'the objects of the others are kept for the next build');
 });

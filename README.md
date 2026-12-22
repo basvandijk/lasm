@@ -493,7 +493,7 @@ unless you pass `--allow-dev`.
 | Variable | Example | Effect |
 | --- | --- | --- |
 | `LASM_TOOLCHAIN_CACHE` | `LASM_TOOLCHAIN_CACHE=/data/lasm-cache npx lasm Main.lean` | Move the managed tool cache ([default locations](docs/NODE_SUPPORT.md)). |
-| `LASM_BUILD_JOBS` | `LASM_BUILD_JOBS=2 npx lasm build Main.lean` | Threads for Binaryen's optimizer (default: the CPUs, at most 8). The output is the same for any value. |
+| `LASM_BUILD_JOBS` | `LASM_BUILD_JOBS=2 npx lasm build Main.lean` | C files compiled at the same time and threads for Binaryen's optimizer (default: the CPUs, at most 8, and fewer when little memory is free). The output is the same for any value. |
 | `LASM_EDITOR` | `LASM_EDITOR=0 npx lasm build Main.lean` | `0`: `lasm init`, `lasm dev` and `lasm build` leave the editor setup alone: they give no editor hints ([editor setup](docs/GETTING_STARTED.md#editor)). |
 | `LASM_THREAD_POOL` (built apps; 0.3.0) | `LASM_THREAD_POOL=0 node dist/main.mjs` | Lean thread Workers started before `main` (0–64, default 1). [Measurements](docs/BENCHMARKS.md#cold-start-on-a-fraction-of-a-cpu). |
 | `LASM_VM_STACK_MB` (built apps on Node) | `LASM_VM_STACK_MB=256 node dist/main.mjs` | Each Lean thread's engine stack in MiB (default 1 GiB, capped at a quarter of the memory; [recursion depth](FUNDAMENTAL_LIMITATIONS.md#recursion-depth)). |

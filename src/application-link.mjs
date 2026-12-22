@@ -349,6 +349,14 @@ async function linkApplicationOnce({ sources, sdk, runtime, work, dist, leanVers
     compileUncached(source, object, optimization);
     storeObject(object, cached);
   };
+  // compileUncached beside other compiles (the Node compile driver). clang's output comes in one piece when it has
+  // finished: shown if verbose, and then not once more in the error; otherwise part of the error.
+  const compileBeside = (source, object, optimization) => compileObject({ sdk, flags: compileFlags, source, object, optimization,
+    execute: (program, args, options) => new Promise((resolve, reject) => execFile(program, args, options, (error, stdout, stderr) => {
+      if (verbose) { process.stdout.write(stdout); process.stderr.write(stderr); }
+      error ? reject(Object.assign(error, verbose ? { message: error.message.replace(`\n${stderr}`, ''), stdout: null, stderr: null } : { stdout, stderr }))
+        : resolve(stdout);
+    })), settings: { timeout: 1800_000, maxBuffer: 8 * 1024 * 1024 } });
   // Identity of a planning probe link: the bytes of every input Lasm generated,
   // the runtime archives by the runtime identity, Lasm's own JS by content, and
   // every flag; the map and output paths do not affect the live set.
@@ -380,20 +388,32 @@ async function linkApplicationOnce({ sources, sdk, runtime, work, dist, leanVers
     }
     // The emcc maintainer driver has no probe optimization level: it compiles as recorded.
     if (!nodeCompile || pending.length < 2 && !optimization) { for (const item of pending) { compileUncached(item.source, item.object); storeObject(item.object, item.cached); } return; }
-    const run = item => compileObject({ sdk, flags: compileFlags, source: item.source, object: item.object, optimization,
-      execute: (program, args, options) => new Promise((resolve, reject) => execFile(program, args, options, (error, stdout, stderr) =>
-        error ? reject(Object.assign(error, { stdout, stderr })) : resolve(stdout))),
-      settings: { timeout: 1800_000, maxBuffer: 8 * 1024 * 1024 } }).then(() => { storeObject(item.object, item.cached); });
+    const run = item => compileBeside(item.source, item.object, optimization).then(() => { storeObject(item.object, item.cached); });
     const queue = [...pending], jobs = Math.max(1, Math.min(buildJobs(sdk.env), queue.length));
     await Promise.all(Array.from({ length: jobs }, async () => { while (queue.length) await run(queue.shift()); }));
   };
-  for (let index = 0; index < sources.length; index++) {
-    progress?.({ stage: `Compiling application module ${index + 1} of ${sources.length}` });
-    const object = join(work, `module-${index}.o`);
-    // LASM_TEST_UNOPTIMIZED (src/test-switches.mjs): the program's C at -O0.
-    compile(sources[index], object, { optimization: nodeCompile && testUnoptimized() ? probeOptimization : profile === 'dev' && nodeCompile ? devOptimization : undefined });
-    objects.push(object);
-  }
+  // The program's modules, up to the build's job count at a time, each announced in the program's order as it is taken up.
+  // When one does not compile, no other is started and those that are running finish: the error is the one that compiling
+  // them in turn would give, and nothing writes into the work directory any more when the build removes it.
+  // LASM_TEST_UNOPTIMIZED (src/test-switches.mjs): the program's C at -O0.
+  const moduleOptimization = nodeCompile && testUnoptimized() ? probeOptimization : profile === 'dev' && nodeCompile ? devOptimization : undefined;
+  objects.push(...sources.map((_, index) => join(work, `module-${index}.o`)));
+  const failures = [];
+  let taken = 0;
+  const compileModules = async () => {
+    while (taken < sources.length && !failures.length) {
+      const index = taken++, source = sources[index], object = objects[index];
+      progress?.({ stage: `Compiling application module ${index + 1} of ${sources.length}` });
+      try {
+        const cached = use(objectStore, objectKey(source, moduleOptimization) + '.o');
+        if (existsSync(cached) && reuse(cached, object)) continue;
+        await (nodeCompile ? compileBeside : compileUncached)(source, object, moduleOptimization);
+        storeObject(object, cached);
+      } catch (error) { failures.push({ index, error }); }
+    }
+  };
+  await Promise.all(Array.from({ length: nodeCompile ? Math.min(buildJobs(sdk.env), sources.length) : 1 }, compileModules));
+  if (failures.length) throw failures.sort((a, b) => a.index - b.index)[0].error;
   // Package C code (src/application-native.mjs), linked like archive members:
   // only objects that the program reaches are kept.
   const nativeObjects = [];
