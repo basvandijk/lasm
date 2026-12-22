@@ -113,6 +113,10 @@ export const fastlyGlueSource = join(root, 'c', 'lasm_fastly.c');
 // use Lasm.WASI.Http, where every call fails, and into every --target wasi-http program with its host
 // imports (-DLASM_WASI_HTTP, src/wasi/wasi-link.mjs).
 export const wasiHttpGlueSource = join(root, 'c', 'lasm_wasi_http_bindings.c');
+// The Internet Computer's System API for Lean code (docs/IC.md): linked into programs that declare one of
+// its functions (usesSystemApi), where every call ends the program, except in --target ic, whose link
+// compiles it with its host imports (-DLASM_IC, src/ic/ic-link.mjs).
+export const icGlueSource = join(root, 'c', 'lasm_ic0_bindings.c');
 export const asyncLinkFlags = ['l___private_Std_Async_Basic_0__Std_Async_BaseAsync_bind_bindAsyncTask___redArg'].map(name => `-Wl,--wrap=${name}`);
 // Lasm.JS.Meta (deriving, `@[js]`) uses Lean's elaborator: only prefixes that
 // contain it (the extended tier) get the library.
@@ -213,6 +217,10 @@ export function importsLibrary(sources) {
   // The modules compiled on first import (src/lazy-library.mjs) count too: a program may import only those.
   return [...libraryModules, ...lazyModules(libraryModules)].some(module => texts.some(text => text.includes(initializerCall(module))));
 }
+
+/** Whether any generated C declares a function of icGlueSource. No module of the library does: a program, or a
+ * package that it uses, has the `@[extern "lasm_ic0_…"]` declarations. */
+export const usesSystemApi = sources => sources.some(file => readFileSync(file, 'latin1').includes(' lasm_ic0_'));
 
 /** The generated C (from the prefix) of the library modules the program links,
  * and the C glue, for the link; `modules` are those modules, `oleans` their

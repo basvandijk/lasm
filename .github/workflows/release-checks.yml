@@ -135,8 +135,8 @@ jobs:
     with:
       release-check: true
 
-  # The WASI and Fastly Compute targets (wasi.yml, docs/WASI.md) checked on
-  # wasmtime, wasmer, node:wasi, Spin and Viceroy (on main too: release-check).
+  # The WASI, Fastly Compute and Internet Computer targets (wasi.yml, docs/WASI.md, docs/IC.md) checked
+  # on wasmtime, wasmer, node:wasi, Spin, Viceroy and PocketIC (on main too: release-check).
   wasi:
     needs: detect
     if: needs.detect.outputs.release == 'true'

@@ -38,6 +38,15 @@ def compact_wrappers_as_chains : Prop :=
     (∀ e ∈ entries, e ∈ p.keep) → (∀ k ∈ p.keep, k ∈ p.closure) →
     ∃ source, compactInitializerWrappers p = .ok source ∧ runInitializers source p.edges entries = chains p entries
 
+/-- **Every method name has a symbol, and the link reads the name back.** For
+each kind of method and any text without control characters (tabs and line
+ends may be in it), the C name `methodSymbol` gives becomes that method, and
+nothing else.
+Tested by: test/ic-entries.test.mjs -/
+def method_symbol_round_trip : Prop :=
+  ∀ kind ∈ methodKinds, ∀ name : String, methodName name = true →
+    canisterEntries [methodSymbol kind name] = .ok [(methodSymbol kind name, kind ++ " " ++ name)]
+
 /-! ## Development server -/
 
 /-- **The proxy sends each request to the server program once, unchanged.**

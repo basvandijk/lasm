@@ -1,6 +1,6 @@
 // Licence check of built Lasm outputs (docs/LICENSE_AUDIT.md §11, docs/LICENSING.md).
-//   node scripts/license/check-outputs.mjs DIRECTORY… [--expect node,edge,browser,vite,wasi,fastly,wasi-http] [--report FILE]
-// Finds every Lasm output under the directories (Node dist/ and edge/WASI
+//   node scripts/license/check-outputs.mjs DIRECTORY… [--expect node,edge,browser,vite,wasi,fastly,wasi-http,ic] [--report FILE]
+// Finds every Lasm output under the directories (Node dist/ and edge/WASI/canister
 // outputs by build-info.json, browser outputs by lasm-manifest.json, Vite builds
 // that CI marks with { generator: 'vite' }) and checks:
 //   - THIRD_PARTY_NOTICES.txt is there, starts with Lasm's notices, carries
@@ -9,7 +9,7 @@
 //   - edge outputs: the glue lasm/program.mjs starts with the legal banner and
 //     the Wasm carries the notices as its lasm.notices custom section;
 //     browser outputs: the loader carries the banner;
-//     WASI, Fastly and wasi-http: main.wasm carries the lasm.notices section,
+//     WASI, Fastly, wasi-http and the Internet Computer: main.wasm carries the lasm.notices section,
 //     the Fastly package (pkg/, when present) holds THIRD_PARTY_NOTICES.txt; wasi-http names the
 //     Wasmtime adapter;
 //   - no Wasm or JavaScript file contains a copyleft marker (src/notices.mjs).
@@ -36,7 +36,7 @@ export function findOutputs(root) {
       let info;
       try { info = JSON.parse(read(file, 'utf8')); } catch { continue; }
       if (info.profile === 'edge') outputs.push({ directory, kind: 'edge', target: info.target });
-      else if (info.profile === 'wasi') outputs.push({ directory, kind: info.target, target: info.target });
+      else if (['wasi', 'ic'].includes(info.profile)) outputs.push({ directory, kind: info.target, target: info.target });
       else if (info.target === 'node' || existsSync(join(directory, 'program.cjs'))) outputs.push({ directory, kind: 'node' });
     }
   }
@@ -83,7 +83,7 @@ export function checkOutput({ directory, kind }) {
     // The plugin puts the loader's banner back after minification (src/vite/index.mjs).
     if (!walk(directory).some(file => file.endsWith('.js') && /\/\*! [^\n]*built by Lasm\.[\s\S]*?Licence texts: THIRD_PARTY_NOTICES\.lasm\.txt/.test(read(file, 'utf8'))))
       problems.push('no JavaScript chunk carries the Lasm licence banner');
-  } else if (['wasi', 'fastly', 'wasi-http'].includes(kind)) {
+  } else if (['wasi', 'fastly', 'wasi-http', 'ic'].includes(kind)) {
     hasNotices(read(join(directory, 'main.wasm')), 'main.wasm');
     if (kind === 'fastly') {
       const pkg = join(directory, '..', 'pkg');

@@ -287,6 +287,19 @@ def initializerName (n : String) : Bool :=
   rest.startsWith "initialize_" && rest.length > 11 &&
     (rest.drop 11).toString.all fun c => c.isAlphanum || c = '_'
 
+/-! ## Internet Computer canisters (src/ic/ic-entries.mjs) -/
+
+/-- `canisterEntries(symbols)`: each entry point's symbol and the name of its
+export, or the message it throws. -/
+opaque canisterEntries : List String → Except String (List (String × String))
+/-- `methodSymbol(kind, name)`. -/
+opaque methodSymbol : String → String → String
+/-- The kinds of a canister's methods, as the System API names them. -/
+def methodKinds : List String := ["canister_update", "canister_query", "canister_composite_query"]
+/-- A method's name: any text without a control character other than a tab or a line end. -/
+def methodName (name : String) : Bool :=
+  name.all fun c => (' ' ≤ c && c ≠ '\x7f') || c = '\t' || c = '\n' || c = '\r'
+
 /-! ## `lasm init` names (src/init.mjs) -/
 
 /-- Not Lasm's JavaScript: Node's `path.basename(path.resolve(directory))`,

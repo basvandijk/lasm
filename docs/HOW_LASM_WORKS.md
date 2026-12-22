@@ -47,17 +47,18 @@ This page goes one layer at a time:
  (build --target)     single-threaded        no JavaScript           edge program +
  Lambda, Vercel,      ES module + JS host    wasi/main.wasm          loader, hashed
  Netlify, Azure, GCF  workers, vercel-edge,  fastly, wasi-http       assets
-                      netlify-edge, deno-
+                      netlify-edge, deno-    ic/main.wasm
                       deploy, supabase-edge,
                       bun, deno
- src/serverless/      src/edge/              src/wasi/               src/browser/
+ src/serverless/      src/edge/              src/wasi/, src/ic/      src/browser/
 ```
 
 Every target starts from the same Node build. The other targets relink its
 compiled objects instead of compiling the Lean program again
 ([src/application-cli.mjs](../src/application-cli.mjs),
 [src/edge/edge-build.mjs](../src/edge/edge-build.mjs),
-[src/wasi/wasi-build.mjs](../src/wasi/wasi-build.mjs)).
+[src/wasi/wasi-build.mjs](../src/wasi/wasi-build.mjs),
+[src/ic/ic-build.mjs](../src/ic/ic-build.mjs)).
 
 What carries over from Lean: the compiled program is the one Lean's own compiler
 produced, so its semantics are Lean's. Proofs, tactics and macros run only at
@@ -331,6 +332,7 @@ checks that the real code's traces conform to it ([TESTING.md](TESTING.md)).
 | `lambda`, `lambda-edge`, `vercel`, `netlify`, `azure-functions`, `cloud-functions` | The Node build plus a shim. `lasm-function.mjs` starts `dist/main.mjs` once per cold start. `main` publishes a fetch handler with `Lasm.JS.exportDefault`, and the shim calls it directly for each platform event, as a web `Request`. The shim maps the platform's event and response shapes. `lasm package` zips it | [src/serverless/](../src/serverless), [src/package.mjs](../src/package.mjs) |
 | `workers`, `vercel-edge`, `netlify-edge`, `deno-deploy`, `supabase-edge`, `bun`, `deno` | The **edge relink**. The same objects are linked again without threads, as an ES module: lowered memory64 (`-sMEMORY64=2`), 4 MiB initial memory, a 1 MiB C stack, the single-threaded runtime archives, and a pure-JavaScript host that uses only web-standard APIs. Blocking waits suspend with JSPI. Supabase has no JSPI, so it gets Binaryen's Asyncify instead. Each platform gets its own generated entry module | [src/edge/edge-link.mjs](../src/edge/edge-link.mjs), [edge-host.mjs](../src/edge/edge-host.mjs), [edge-start.mjs](../src/edge/edge-start.mjs), [runtime/edge.cpp](../runtime/edge.cpp), [EDGE.md](EDGE.md), [BUN_DENO.md](BUN_DENO.md) |
 | `wasi`, `fastly`, `wasi-http` | The **WASI relink**: a standard `wasi_snapshot_preview1` command module with no JavaScript. Lasm's C host replaces the JavaScript host. Atomics from the shared archives are lowered to plain memory instructions, and `wasm-opt` strips exception handling and lowers memory to 32 bits. `fastly` adds Fastly's host calls and package layout. `wasi-http` splices the module into a prebuilt component template, so no `wasm-tools` is needed | [src/wasi/wasi-link.mjs](../src/wasi/wasi-link.mjs), [lower-atomics.mjs](../src/wasi/lower-atomics.mjs), [wasi-component.mjs](../src/wasi/wasi-component.mjs), [lasm_wasi.c](../src/wasi/lasm_wasi.c), [WASI.md](WASI.md) |
+| `ic` | The WASI relink's steps with another C host, whose only imports are the Internet Computer's System API (`ic0`). The program's `canister_*` symbols become the module's exports, and its heap stays from message to message. The initializer wrappers are the edge relink's compact ones, and `wasm-opt` runs at `-O3`, because a canister pays for the instructions it executes | [src/ic/ic-link.mjs](../src/ic/ic-link.mjs), [ic-entries.mjs](../src/ic/ic-entries.mjs), [lasm_ic.c](../src/ic/lasm_ic.c), [IC.md](IC.md) |
 | `browser` | The edge program as a static site: a loader bundled with the glue, the host and the builtin modules, the hashed `.wasm`, brotli and gzip copies, and `index.html`. `mount()` starts one Lean instance per element. Blocking waits suspend only with `--suspend jspi`; the default is `none` | [src/browser/](../src/browser), [BROWSER.md](BROWSER.md) |
 
 **The single-threaded profile** (edge, Bun/Deno, WASI, browser) has no threads.

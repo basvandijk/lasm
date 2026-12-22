@@ -231,7 +231,7 @@ runtime (recorded in the runtime's `target.json` `patches`, files in
 `scripts/full-lean/configure-host.mjs` also renames runtime functions that Lasm's
 `runtime/node-*.cpp` replace. **Met by:** the list in every `dist/` and CLI notice
 (object form), and a modification comment in the only modified source file shipped,
-`include/lean/lean.h` (from the next runtime packaging). Outputs linked with the edge runtime (edge, browser, WASI, Fastly, wasi-http) list
+`include/lean/lean.h` (from the next runtime packaging). Outputs linked with the edge runtime (edge, browser, WASI, Fastly, wasi-http, the Internet Computer) list
 that runtime's patches (`edgeLeanPatches` in `src/notices.mjs`), and the edge runtime
 archive's own `THIRD_PARTY_NOTICES.txt` carries the list and Lasm's full MIT text
 (from `lean-4.35.0-edge-v2`; `v1` named the MIT licence without its text). Tested in
@@ -475,6 +475,7 @@ into any output.**
 | `browser` (and the Vite plugin) | `app.<hash>.js`, `app.<hash>.wasm`, `index.html`, `public/` | the same as edge (the same cached JSPI link) plus Lasm's loader | as edge |
 | `wasi`, `fastly` | `main.wasm` (Fastly: `pkg/<name>.tar.gz` with it) | the edge runtime's Lean runtime and Emscripten system libraries (musl), linked by wasm-ld with Lasm's C WASI host (`src/wasi/*.c`): **no wasi-libc, no WASI SDK** — libc's `__wasi_*` calls are Lasm's own translations to preview 1 (`lasm_wasi_libc.c`) | Apache-2.0; MIT OR NCSA; MIT; Apache-2.0 WITH LLVM-exception; ISC; BSD-2-Clause |
 | `wasi-http` | `main.wasm` (a component) | as `wasi`, plus Wasmtime's `wasi_snapshot_preview1.proxy.wasm` adapter (Rust; may contain Rust `core`, MIT OR Apache-2.0) and wasm-tools-generated canonical ABI glue/type information from the WASI 0.2.12 WIT files | + Apache-2.0 WITH LLVM-exception |
+| `ic` | `main.wasm`, `main.wasm.gz` | as `wasi`, with Lasm's C host for canisters (`src/ic/*.c`, `library/c/lasm_ic0_bindings.c`) in place of its WASI host; the System API's declarations (`src/ic/ic0.h`) are written by hand from the interface specification | as `wasi` |
 
 Evidence: the edge runtime's archives (`libleanrt.a`, `libleancpp.a`,
 `liblasmhost.a`, `liblasmjsedge.a`) and its 13 system libraries, and the Node
@@ -516,7 +517,7 @@ releases although no such code is in an app. 0.3.0 (src/notices.mjs):
   the notices file. Bundlers keep `/*!` comments by default (esbuild:
   `legalComments: eof` when bundling).
 - **Embedded notices:** edge `program.wasm` (and the inlined `program.wasm.mjs`),
-  `wasi`/`fastly` `main.wasm` and the `wasi-http` component carry the whole
+  `wasi`/`fastly`/`ic` `main.wasm` and the `wasi-http` component carry the whole
   notices file as a `lasm.notices` custom section (about 97 KB, 14 KB gzip; Workers'
   3 MB compressed limit loses under 0.5%). Engines ignore custom sections. The
   deployed artifact is thus self-describing even when a platform uploads only the

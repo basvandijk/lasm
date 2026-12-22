@@ -14,6 +14,7 @@ export const edgeBuildTargets = ['workers', 'vercel-edge', 'netlify-edge', 'bun'
 // WASI targets (docs/WASI.md): a standard WASI module with no JavaScript; the
 // list equals src/wasi/wasi-build.mjs wasiTargets (test/wasi.test.mjs).
 export const wasiBuildTargets = ['wasi', 'fastly', 'wasi-http'];
+// `ic` (docs/IC.md): an Internet Computer canister, linked with a C host as the WASI targets are.
 // The browser (docs/BROWSER.md): the edge program as a static web app.
 // buildTargets (src/cli-names.mjs) is node, the function platforms, these and the browser.
 // Every target but node writes what is deployed: --output names it (default:
@@ -27,9 +28,11 @@ export const fixedLayoutTargets = ['vercel-edge', 'netlify-edge'];
 // --suspend (browser): none (the default: blocking waits stop the instance) or
 // jspi (they suspend in browsers that have JSPI).
 export const suspendModes = ['none', 'jspi'];
+/** The target an unknown name means: its alias's, else the closest one. Only aliases
+ * (`IC` is one) mean `ic`: any word of two letters is within `closest`'s two edits of it. */
 export function targetHint(value) {
   const alias = asciiLower(value);
-  const guess = (Object.hasOwn(targetAliases, alias) ? targetAliases[alias] : undefined) ?? closest(value, buildTargets);
+  const guess = (Object.hasOwn(targetAliases, alias) ? targetAliases[alias] : undefined) ?? closest(value, buildTargets.filter(target => target !== 'ic'));
   return guess ? ` (did you mean --target ${guess}?)` : '';
 }
 export const cliUsage = `Usage: lasm <Main.lean> [--release] [-- arguments…]

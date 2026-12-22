@@ -51,10 +51,10 @@ deploys Lean with Lasm. The [README](../README.md) has the complete reference;
    by `Deno.serve` (`Lasm.JS.Deno`), `Bun.serve` (`Lasm.JS.Bun`) or `exportDefault`
    (Workers and the edge), or Hono with `--deploy workers`. Outbound HTTP on JavaScript
    targets is `Lasm.JS.Web`'s `fetch`. `Std.Http` works on Node only and is slow.
-6. **Single-threaded targets** (edge, Bun/Deno, WASI, browser) have no sockets,
-   processes or signals, and no files except on WASI. Tasks are cooperative. In the
+6. **Single-threaded targets** (edge, Bun/Deno, WASI, Internet Computer, browser) have no
+   sockets, processes or signals, and no files except on WASI. Tasks are cooperative. In the
    browser, blocking waits stop the app unless it is built with `--suspend jspi`;
-   prefer `Async`.
+   prefer `Async`. A canister on the Internet Computer cannot sleep at all, and has no random bytes.
 7. **Never run platform CLIs on the user's behalf without being asked**
    (`wrangler deploy`, `vercel`, `fastly compute deploy`). Lasm only builds;
    deployment is the platform's tool.
@@ -76,5 +76,6 @@ deploys Lean with Lasm. The [README](../README.md) has the complete reference;
 | Pure-Lean HTTP on any target | [JS_BINDINGS.md](JS_BINDINGS.md#serving-http-on-node-nodeserve), [WASI_FASTLY_BINDINGS.md](WASI_FASTLY_BINDINGS.md) | `--template fetch`, [templates/fetch](../templates/fetch) |
 | Browser UI | [UI.md](UI.md) | `--template web`, [examples/ui](../examples/ui) |
 | Full stack with proofs | [templates/fullstack](../templates/fullstack) | `--template fullstack` |
+| A canister for the Internet Computer | [IC.md](IC.md) | [examples/ic](../examples/ic) |
 | Bindings to an npm package | [JS_BINDINGS.md](JS_BINDINGS.md) | [examples/js-fetch](../examples/js-fetch) |
 | Deploying | [deploy/README.md](deploy/README.md) | `--deploy <target>` |

@@ -6,7 +6,7 @@
 // targets node-O0, wasi-O0, deno-O0): the program's C at clang -O0, the Node
 // link without Binaryen's optimization passes (the unoptimized probe link, as
 // LASM_LINK_DEBUG), the edge link as in the dev profile (only the passes the
-// program needs) and WASI's wasm-opt at -O0 (lowering passes only). The
+// program needs) and WASI's and the Internet Computer's wasm-opt at -O0 (lowering passes only). The
 // precompiled runtime archives are unchanged. The switch is part of the build's
 // cache identity, so optimized and unoptimized outputs never share a cache entry.
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -15,9 +15,9 @@ import { basename, join } from 'node:path';
 export const testUnoptimized = (env = process.env) => env.LASM_TEST_UNOPTIMIZED === '1';
 
 // LASM_TEST_LINK_EVIDENCE=DIR: every wasm-ld link Lasm runs (the Node link
-// driver's final, probe and edge links, and the WASI link) also leaves wasm-ld's
-// output module and its -Map file in a new directory under DIR, and the WASI
-// link its wasm-opt step's input, output and arguments, for the toolchain's
+// driver's final, probe and edge links, and the WASI and Internet Computer links) also leaves wasm-ld's
+// output module and its -Map file in a new directory under DIR, and the last
+// two their wasm-opt step's input, output and arguments, for the toolchain's
 // translation validation (scripts/link-validation/, docs/TESTING.md#translation-validation-of-the-toolchain).
 // It changes no output, and is not part of the cache identity: a build served
 // from the cache links nothing and leaves nothing.

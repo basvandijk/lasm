@@ -217,14 +217,14 @@ ${packages.flatMap(pkg => pkg.files.map(file => `\n=== Lake dependency ${pkg.nam
 // wasi-http component's Wasmtime adapter). JavaScript files that a platform
 // bundles get a short legal banner (/*! … */, kept by bundlers and minifiers
 // that keep licence comments), and server-side Wasm (edge, WASI, Fastly,
-// wasi-http) embeds the whole notices file as a `lasm.notices` custom section,
+// wasi-http, the Internet Computer) embeds the whole notices file as a `lasm.notices` custom section,
 // so the texts travel with every deployment, even one that uploads only the
 // bundled script and the Wasm. Browser builds keep the Wasm small: the page's
 // THIRD_PARTY_NOTICES.txt is served beside it and named by the loader's banner.
 
 /** Output kinds: 'node' (dist/), 'edge' (Workers, Vercel/Netlify Edge, Deno,
- * Deno Deploy, Bun, Supabase), 'browser', 'wasi', 'fastly', 'wasi-http'. */
-export const noticeKinds = Object.freeze(['node', 'edge', 'browser', 'wasi', 'fastly', 'wasi-http']);
+ * Deno Deploy, Bun, Supabase), 'browser', 'wasi', 'fastly', 'wasi-http', 'ic'. */
+export const noticeKinds = Object.freeze(['node', 'edge', 'browser', 'wasi', 'fastly', 'wasi-http', 'ic']);
 export const noticesSectionName = 'lasm.notices';
 const lasmCopyright = 'Copyright (c) 2026 Jordan Last';
 
@@ -262,6 +262,7 @@ ${wasmComponents(v)}
   - Lasm's C WASI host (MIT).
 main.wasm also carries this whole file as its "${noticesSectionName}" custom section.`,
 };
+headers.ic = (v, label) => headers.wasi(v, label).replace("Lasm's C WASI host (MIT)", "Lasm's C host for Internet Computer canisters (MIT)");
 headers.fastly = (v, label) => headers.wasi(v, label) + `
 pkg/<name>.tar.gz (the Fastly package) contains main.wasm and this file.`;
 headers['wasi-http'] = (v, label) => `This ${label} output was compiled by Lasm. main.wasm is a WebAssembly

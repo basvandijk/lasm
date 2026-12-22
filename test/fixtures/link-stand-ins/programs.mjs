@@ -67,8 +67,8 @@ export function runTool(name, log, raw, env = {}) {
       if (command.whyExtract) writeFileSync(command.whyExtract, linked.whyExtract);
       writeFileSync(command.output, programModule(linked.imports));
     } else {
-      // An executable without a map (the WASI link): every object's imports from
-      // modules other than env, in input order.
+      // An executable without a map (the WASI and Internet Computer links): every object's
+      // imports from modules other than env, in input order. LASM_STAND_IN_EXPORTS: its exports.
       const imports = [];
       for (const { file } of command.inputs) {
         if (file.endsWith('.a')) continue;
@@ -77,7 +77,8 @@ export function runTool(name, log, raw, env = {}) {
           if (module !== 'env' && !imports.some(([m, f]) => m === module && f === field)) imports.push([module, field]);
         }
       }
-      writeFileSync(command.output, programModule(imports, { exports: ['_start', 'cabi_realloc', 'wasi:http/incoming-handler@0.2.12#handle', 'lasm_extra'] }));
+      writeFileSync(command.output, programModule(imports, { exports: env.LASM_STAND_IN_EXPORTS ? JSON.parse(env.LASM_STAND_IN_EXPORTS)
+        : ['_start', 'cabi_realloc', 'wasi:http/incoming-handler@0.2.12#handle', 'lasm_extra'] }));
       if (command.map) writeFileSync(command.map, '    Addr      Off     Size Out     In      Symbol\n');
     }
   } else if (name === 'compiler.mjs') {

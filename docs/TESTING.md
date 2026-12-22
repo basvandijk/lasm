@@ -173,7 +173,7 @@ environment variable of the build, not a CLI flag:
 | Variable | Effect | Used by |
 | --- | --- | --- |
 | `LASM_TEST_UNOPTIMIZED=1` | The program's own C at clang `-O0`; the Node link without Binaryen's optimization passes (the unoptimized link, as `LASM_LINK_DEBUG`); the edge link as in the dev profile (only the passes the program needs: memory64 lowering, JSPI/Asyncify); WASI's `wasm-opt` at `-O0` (lowering passes only). The precompiled runtime archives are unchanged. Part of the build's cache identity ([`src/test-switches.mjs`](../src/test-switches.mjs)) | `scripts/differential/run.mjs` (`*-O0` targets) |
-| `LASM_TEST_LINK_EVIDENCE=DIR` | Every wasm-ld link the build runs (the Node final and probe links, the edge links, the WASI link) also leaves wasm-ld's output module and its `-Map` file in a new directory under DIR, and each Binaryen step its input, output and arguments. Changes no output and is not part of the cache identity (a cached build links nothing) ([`src/test-switches.mjs`](../src/test-switches.mjs)) | `scripts/link-validation/build-programs.mjs` ([translation validation](#translation-validation-of-the-toolchain)) |
+| `LASM_TEST_LINK_EVIDENCE=DIR` | Every wasm-ld link the build runs (the Node final and probe links, the edge links, the WASI and Internet Computer links) also leaves wasm-ld's output module and its `-Map` file in a new directory under DIR, and each Binaryen step its input, output and arguments. Changes no output and is not part of the cache identity (a cached build links nothing) ([`src/test-switches.mjs`](../src/test-switches.mjs)) | `scripts/link-validation/build-programs.mjs` ([translation validation](#translation-validation-of-the-toolchain)) |
 
 It is deliberately absent from the user documentation. *Catches:* optimizer
 bugs in clang/LLVM and Binaryen on Lasm's code paths, and UB that the optimizer
@@ -1457,8 +1457,8 @@ shares no code with the link driver it checks):
   segments overlap, and all fit the initial memory;
 - each map global's index exists, once, named as the name section names it;
 - an export whose name is a map symbol refers to the function or global that
-  symbol is on, and one that an input object names itself (`export_name`) to that
-  object's function;
+  symbol is on, and one that an input object names itself (`export_name`, as a
+  canister's entry points) to that object's function;
 - the module validates (V8's `WebAssembly.validate`);
 - relocations (`--relocations`, `scripts/link-validation/wasm-ld-relocations.mjs`):
   every function and data chunk the map attributes to an input object (an

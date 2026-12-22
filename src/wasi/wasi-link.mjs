@@ -54,10 +54,10 @@ export const wasiLinkSettings = Object.freeze({
 const targetSources = { wasi: [], fastly: [], 'wasi-http': ['lasm_wasi_http.c'] };
 const targetDefines = { wasi: [], fastly: ['-DLASM_WASI_FASTLY'], 'wasi-http': ['-DLASM_WASI_HTTP'] };
 // Emscripten's single-threaded system libraries, from the edge runtime.
-const systemLibraries = ['c_optz', 'stubs', 'noexit', 'c', 'mimalloc', 'clang_rt.builtins-legacysjlj', 'c++-legacyexcept',
+export const systemLibraries = ['c_optz', 'stubs', 'noexit', 'c', 'mimalloc', 'clang_rt.builtins-legacysjlj', 'c++-legacyexcept',
   'c++abi-legacyexcept', 'unwind-legacyexcept'];
 // wasm-opt input features: what the wasm64 objects use before lowering.
-const inputFeatures = ['--enable-bulk-memory', '--enable-bulk-memory-opt', '--enable-nontrapping-float-to-int', '--enable-sign-ext',
+export const inputFeatures = ['--enable-bulk-memory', '--enable-bulk-memory-opt', '--enable-nontrapping-float-to-int', '--enable-sign-ext',
   '--enable-mutable-globals', '--enable-exception-handling', '--enable-memory64', '--enable-multivalue', '--enable-reference-types',
   '--enable-call-indirect-overlong'];
 /** Import modules each target's program may use. */
@@ -69,7 +69,7 @@ export const allowedImportModules = Object.freeze({
     'wasi:io/streams@0.2.12', 'wasi:io/error@0.2.12', 'wasi:clocks/monotonic-clock@0.2.12'],
 });
 
-const readResponse = file => readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => line.slice(1, -1).replace(/\\(.)/g, '$1'));
+export const readResponse = file => readFileSync(file, 'utf8').split('\n').filter(Boolean).map(line => line.slice(1, -1).replace(/\\(.)/g, '$1'));
 
 /** toolchain: provisionLinkToolchain()'s result; linkWork: the Node build's
  * kept link directory (link.rsp, objects); out: a work directory. Returns the

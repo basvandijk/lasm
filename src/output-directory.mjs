@@ -1,4 +1,4 @@
-// Moving a finished output into place (browser, edge and WASI builds). A
+// Moving a finished output into place (browser, edge, WASI and Internet Computer builds). A
 // rebuild that produced exactly the files already there leaves them alone, so
 // an unchanged build rewrites nothing: file times stay, and watchers, live
 // reload and mtime-based caches see no change (claim 4, docs/TESTING.md#metamorphic-build-tests).

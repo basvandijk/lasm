@@ -12,7 +12,8 @@ cd my-app && npm install && npm run dev
 
 The flagship example, [Conduit](#flagship-example-conduit-with-52-proved-propositions-307-theorems),
 is the RealWorld app written entirely in Lean, with 52 proved propositions (307 theorems). It passes
-RealWorld's official API and browser test suites on every platform in the table below.
+RealWorld's official API and browser test suites on every platform in the table below but the
+Internet Computer.
 
 If Lasm is useful to you, I'd appreciate your [sponsorship](https://github.com/sponsors/lastmjs) ([more below](#support-lasm)).
 
@@ -38,6 +39,7 @@ account, so "tested" means the platform's local tooling, not production
 | Google Cloud Functions (gen2) | `cloud-functions` | Functions Framework; Google Cloud's buildpacks image | 0.1.0 | L2 |
 | Fastly Compute | `fastly` | Viceroy 0.21.1 | 0.3.0 | L2 |
 | WASI / wasi-http / Spin | `wasi` / `wasi-http` | wasmtime 49 (`run`, `serve`), wasmer 7.4, `node:wasi`, Spin 4.2 | 0.3.0 | L2 |
+| Internet Computer | `ic` | PocketIC 16.1, a local Internet Computer | 0.12.0 | — |
 | Browsers | `browser` (or the Vite plugin) | Playwright: Chromium, Firefox and WebKit (Linux and macOS) | 0.3.0 | L3 |
 
 How well tested, generated from CI ([how](docs/TESTING.md#evidence-levels)): **L0** it builds; **L1** its smoke tests pass; **L2** its output matches Node's across the differential tests, and the platform's own conformance suites pass; **L3** a full example app also passes an independent test suite, plus fuzzing and simulation.
@@ -45,7 +47,8 @@ How well tested, generated from CI ([how](docs/TESTING.md#evidence-levels)): **L
 
 Node builds have Lean's full runtime (threads, files, processes, sockets). The
 other targets run Lean single-threaded, without sockets or processes (and without
-files, except on WASI); the rest of Lean works.
+files, except on WASI); the rest of Lean works. A canister on the Internet Computer
+also has no random bytes and cannot sleep ([IC.md](docs/IC.md#what-works)).
 
 ## Quick facts
 
@@ -74,8 +77,9 @@ files, except on WASI); the rest of Lean works.
 | A serverless function (Lambda, Vercel, Netlify, Azure, GCF) | `npm create @lasm@latest my-fn -- --template hono --deploy lambda` (or `vercel`, `netlify`, `azure-functions`, `cloud-functions`, `lambda-edge`) | [docs/deploy](docs/deploy/README.md) |
 | An edge function (Workers, Vercel/Netlify Edge, Deno Deploy, Supabase) | `npm create @lasm@latest my-edge -- --template hono --deploy workers` (or `fetch`) | [examples/edge-pure](examples/edge-pure), [docs/EDGE.md](docs/EDGE.md) |
 | A Fastly, WASI or Spin service | `npm create @lasm@latest my-svc -- --template fetch --deploy fastly` (or `wasi-http`, `spin`) | [templates/fetch](templates/fetch) (`Fastly.lean`, `WasiHttp.lean`), [examples/fastly](examples/fastly) (Fastly's own host calls, `Lasm.Fastly`), [examples/wasi-http](examples/wasi-http) (wasi:http's own interfaces, `Lasm.WASI.Http`), [docs/WASI.md](docs/WASI.md) |
+| A canister for the Internet Computer | `npx lasm build Main.lean --target ic` | [examples/ic](examples/ic), [docs/IC.md](docs/IC.md) |
 | A browser app | `npm create @lasm@latest my-web -- --template web` | [examples/ui](examples/ui) (counter, TodoMVC with proofs, feature demo, benchmark) |
-| A complete real-world app (API, browser frontend, SQL, auth) with proofs, on any platform above | `cd examples/conduit && npm install && npm run build && npm start` | [examples/conduit](examples/conduit), the flagship (below) |
+| A complete real-world app (API, browser frontend, SQL, auth) with proofs, on any platform above but the Internet Computer | `cd examples/conduit && npm install && npm run build && npm start` | [examples/conduit](examples/conduit), the flagship (below) |
 | A full-stack app with a verified API | `npm create @lasm@latest my-app -- --template fullstack` | [templates/fullstack](templates/fullstack) |
 | To call npm packages or `fetch` from Lean | add `import Lasm.JS` and one `@[js]` line per function | [examples/js-fetch](examples/js-fetch), [JS bindings](#calling-javascript-and-npm-from-lean) |
 | To run on Bun or Deno | `bun create @lasm my-app --template hono` / `deno run -A npm:@lasm/create my-app --template hono` | [docs/BUN_DENO.md](docs/BUN_DENO.md) |
@@ -102,8 +106,8 @@ server-rendered browser app and the proofs.
   JavaScript runtime. Conformance to the whole RealWorld spec is tested, not
   proved.
 - **API:** the official RealWorld API suite passes unmodified (13 of 13 files,
-  154 requests) on every platform in the table above, each served by that
-  platform's own local tooling. Each platform has one small hand-written store
+  154 requests) on every platform in the table above but the Internet Computer, each
+  served by that platform's own local tooling. Each platform has one small hand-written store
   binding: SQLite where it has one (`node:sqlite`, D1, `bun:sqlite`), else its
   key-value store (Deno KV, Netlify Blobs, Fastly KV) or Postgres (Supabase,
   wasi-http) ([the platform table](examples/conduit#platforms)).
@@ -404,6 +408,7 @@ is slower than native Lean (no GMP).
   [Bun and Deno](docs/BUN_DENO.md) · [browser](docs/BROWSER.md) and
   [Lasm.UI](docs/UI.md) · [full stack](templates/fullstack) ·
   [WASI and Fastly](docs/WASI.md) · [Lasm.Fastly and Lasm.WASI.Http](docs/WASI_FASTLY_BINDINGS.md) ·
+  [the Internet Computer](docs/IC.md) ·
   [the edit loop](docs/DEVELOPER_WORKFLOW.md#lasm-dev)
 - **Evidence:** [benchmarks](docs/BENCHMARKS.md) · [where apps run](docs/DEPLOYMENT.md) ·
   [language coverage](docs/LANGUAGE_COVERAGE.md) · [compatible Lean packages](docs/COMPATIBILITY.md) ·
@@ -449,12 +454,13 @@ npx lasm build Main.lean --target lambda    # lambda.zip for AWS Lambda
 | Watch, rebuild, restart (0.3.0) | `npx lasm dev`, `npx lasm dev Main.lean --target workers -- arg` | Watch the Lean sources and the Lake/npm configuration, rebuild after each change (dev profile, one long-lived build worker) and restart the program (`--target node`, `bun`, `deno`; default: the runtime running Lasm). A build error is printed with its file, line and source line; the last good program keeps running. Edge targets only rebuild their output directory, which the platform's own local server serves (Lasm never starts platform tools or browsers). `--target browser` serves the app with live reload (`--port`, `--host`, `--no-watch`); several outputs build together: `--target node=Server.lean,browser=Client.lean`. `--release` builds the release profile, `--no-run` only rebuilds, `rs` + Enter rebuilds and restarts. [Details](docs/DEVELOPER_WORKFLOW.md#lasm-dev). |
 | Build | `npx lasm build Main.lean` | Write `dist/` (release profile); do not run the application. |
 | Dev build | `npx lasm build Main.lean --dev` | Write `dist/` faster, without the size optimizations. |
-| Output | `npx lasm build Main.lean --output "app dist"` | Choose what the build writes. With `node` it names the Node build (default `dist/`); with every other target it names what is deployed (default: the platform's own place, `lambda.zip`, `lambda-edge.zip`, `.vercel/output`, `netlify/functions/lasm`, `azure-functions/`, `cloud-functions/`, `workers/`, `bun/`, `deno/`, `supabase/functions/<name>/`, `wasi/`, `wasi-http/`, `bin/` or `dist/`), and the Node build it is made from stays in the build cache (`.lake/lasm/`). `vercel-edge` and `netlify-edge` take no `--output`: the platform fixes their layout. `lasm build` takes one Lean source; the output is always named with `--output` (0.9.0). |
+| Output | `npx lasm build Main.lean --output "app dist"` | Choose what the build writes. With `node` it names the Node build (default `dist/`); with every other target it names what is deployed (default: the platform's own place, `lambda.zip`, `lambda-edge.zip`, `.vercel/output`, `netlify/functions/lasm`, `azure-functions/`, `cloud-functions/`, `workers/`, `bun/`, `deno/`, `supabase/functions/<name>/`, `wasi/`, `wasi-http/`, `bin/`, `ic/` or `dist/`), and the Node build it is made from stays in the build cache (`.lake/lasm/`). `vercel-edge` and `netlify-edge` take no `--output`: the platform fixes their layout. `lasm build` takes one Lean source; the output is always named with `--output` (0.9.0). |
 | Function platforms | `npx lasm build Main.lean --target lambda` | Build the server and package it: `node` (default; `dist/` only), `lambda` (`lambda.zip`), `lambda-edge` (`lambda-edge.zip`), `vercel` (`.vercel/output`), `netlify` (`netlify/functions/lasm`), `azure-functions` (`azure-functions/`), `cloud-functions` (`cloud-functions/`). `--target=vercel` also works. Lasm never installs or starts the platform's CLI. [Recipes](docs/deploy/README.md). |
 | Edge isolates (0.2.0) | `npx lasm build Main.lean --target workers` | Relink single-threaded with a pure-JS host: `workers` (`workers/`), `vercel-edge` (`api/lasm.mjs`, `api/_lasm/`), `netlify-edge` (`netlify/edge-functions/lasm.mjs`, `netlify/lasm/`), `deno-deploy` (`deno/main.mjs`), `supabase-edge` (`supabase/functions/<name>/`; Asyncify, since Supabase's runtime has no JSPI). The edge runtime ships inside `@lasm/cli`. Guides: [Workers](docs/deploy/workers.md), [Vercel Edge](docs/deploy/vercel-edge.md), [Netlify Edge](docs/deploy/netlify-edge.md), [Deno Deploy](docs/deploy/deno-deploy.md), [Supabase](docs/deploy/supabase-edge.md); [design and limits](docs/EDGE.md). |
 | Bun and Deno (0.2.0) | `bunx --bun @lasm/cli Main.lean`, `deno run -A npm:@lasm/cli Main.lean`, `bun create @lasm my-app --template hono` | The compiler runs with Bun or Deno as its only JavaScript runtime and produces the same bytes. Under Bun or Deno the default target is that runtime: `--target bun` writes `bun/main.mjs`, `--target deno` writes `deno/main.mjs` (portable profile). Deno skips npm versions younger than 24 hours: right after a release, pass `--minimum-dependency-age=0`. [Bun and Deno](docs/BUN_DENO.md). |
 | Browser (0.3.0) | `npx lasm build Main.lean --target browser` | Write `dist/` as a static site: `app.<hash>.js` (the loader: `mount(element, { flags, hydrate })`, auto-mount of `<div data-lasm-app>`), `app.<hash>.wasm`, brotli and gzip copies, `app.js`, `index.html` (yours with the loader injected, or a generated page), your `public/` files and `lasm-manifest.json`. `--suspend jspi` lets blocking waits suspend where the browser has JSPI. `--bundler` leaves npm imports for a bundler; in Vite: `import lasm from '@lasm/cli/vite'`, then `import app from './Main.lean?lasm'`. Web APIs from Lean: `import Lasm.JS.Web.Dom`, `Lasm.JS.Web.Html` or any other spec's module (generated from the specs' WebIDL). Guides: [BROWSER.md](docs/BROWSER.md), [UI.md](docs/UI.md), [deploying](docs/deploy/browser.md). |
 | WASI, wasi-http, Fastly (0.3.0) | `npx lasm build Main.lean --target wasi` (or `wasi-http`, `fastly`) | No JavaScript. `wasi` writes `wasi/main.wasm` (`wasi_snapshot_preview1`: `wasmtime run --dir . wasi/main.wasm`, wasmer, `node:wasi`); `wasi-http` writes `wasi-http/main.wasm`, a wasi:http/proxy@0.2 component (`wasmtime serve`, Spin); `fastly` writes `bin/main.wasm` and `pkg/<name>.tar.gz` (`fastly compute serve`/`deploy`). No sockets, processes or signals. [WASI.md](docs/WASI.md), [Fastly](docs/deploy/fastly.md). |
+| Internet Computer (0.12.0) | `npx lasm build Main.lean --target ic` | No JavaScript and no WASI. Writes `ic/main.wasm` and `ic/main.wasm.gz`, a canister whose only imports are the System API (`ic0`). A definition becomes an entry point by its C name: `@[export canister_query__greet] def greet : IO Unit`. No files, sockets, processes, random bytes or sleeping. [IC.md](docs/IC.md). |
 | HTTP in Lean | `import Lasm.JS.Node.Serve` … `def main := Node.serve { fetch := handle }` | A handler on the web's own `Request` and `Response` (`Lasm.JS.Web`): `Node.serve` serves it on Node (`$PORT`), `exportDefault handle` publishes it for Bun, Deno, the edge targets and the function platforms; Fastly and wasi-http serve through their own interfaces (`Lasm.Fastly`, `Lasm.WASI.Http`). `lasm init --template fetch` writes all of them. [Node.serve](docs/JS_BINDINGS.md#serving-http-on-node-nodeserve), [exportDefault](docs/JS_BINDINGS.md#function-platforms-exportdefault), [WASI_FASTLY_BINDINGS.md](docs/WASI_FASTLY_BINDINGS.md). |
 | Force rebuilding | `npx lasm build Main.lean --rebuild` | Ignore a cached application build. |
 | Detailed diagnostics | `npx lasm Main.lean --verbose` | Show compiler and linker details. |
@@ -575,6 +581,7 @@ cloud account. Full matrix: [DEPLOYMENT.md](docs/DEPLOYMENT.md).
 | Supabase Edge Functions (0.2.0) | Supabase's `edge-runtime` v1.77.8 image in Docker |
 | Bun and Deno programs (0.2.0) | Bun 1.4.4 and Deno 2.9.6 on all five platforms |
 | WASI, wasi-http, Spin, Fastly (0.3.0) | wasmtime 49.0.4 (`run`, `serve`), wasmer 7.4.2, Node's `node:wasi`, Spin 4.2.2, Viceroy 0.21.1 ([`wasi.yml`](.github/workflows/wasi.yml)) |
+| Internet Computer (0.12.0) | PocketIC 16.1.0 ([`wasi.yml`](.github/workflows/wasi.yml)) |
 | Browsers (0.3.0) | Playwright 1.63.0: Chromium 153 and Firefox 155 on `ubuntu-24.04`; WebKit 26.6 on `ubuntu-24.04` and `macos-15` ([`browser.yml`](.github/workflows/browser.yml)) |
 
 A `dist/` built on Windows and copied to Linux other than through `docker build`

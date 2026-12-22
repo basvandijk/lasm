@@ -1,0 +1,80 @@
+// A canister's entry points (src/ic/ic-entries.mjs, docs/IC.md): the C symbols that
+// become exports of the module, the names they get, the symbols that are refused, and
+// the C source of the exports. That clang and the replica take these names is checked
+// by scripts/ic/ic-ci.mjs.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { canisterEntries, entriesSource, methodSymbol } from '../src/ic/ic-entries.mjs';
+import { forAll } from './helpers/property.mjs';
+
+const kinds = ['canister_update', 'canister_query', 'canister_composite_query'];
+const hooks = ['canister_init', 'canister_pre_upgrade', 'canister_post_upgrade', 'canister_inspect_message', 'canister_heartbeat',
+  'canister_global_timer', 'canister_on_low_wasm_memory'];
+const exportsOf = symbols => canisterEntries(symbols).map(entry => entry.export);
+
+test('hooks keep their names, methods get the System API\'s, other symbols are none of its business', () => {
+  assert.deepEqual(exportsOf(hooks), hooks);
+  assert.deepEqual(canisterEntries(['initialize_Main', 'canister_query__greet', 'l_helper', 'canister_update__set', '__main_argc_argv',
+    'canister_composite_query__all', 'xcanister_query__no', 'lasm_ic_metadata', 'canister_query__greet']), [
+    { symbol: 'canister_query__greet', export: 'canister_query greet' },
+    { symbol: 'canister_update__set', export: 'canister_update set' },
+    { symbol: 'canister_composite_query__all', export: 'canister_composite_query all' }], 'in order, each once');
+  // A name may begin with underscores or look like the other form, and hexadecimal names any text.
+  assert.deepEqual(exportsOf(['canister_query___http', 'canister_query__hex', 'canister_query__hex__61', 'canister_query_hex__67c3bc6e',
+    'canister_update_hex__', 'canister_query_hex__6120220a5c3f3f2f']),
+  ['canister_query _http', 'canister_query hex', 'canister_query hex__61', 'canister_query gün', 'canister_update ', 'canister_query a "\n\\??/']);
+  assert.deepEqual(canisterEntries([]), []);
+});
+
+test('a symbol with the System API\'s prefix that is no entry point is an error that says what is one', () => {
+  for (const symbol of ['canister_greet', 'canister_query', 'canister_query_greet', 'canister_queries__greet', 'canister_heartbeats', 'canister_'])
+    assert.throws(() => canisterEntries([symbol]), { message: `${symbol} is not an entry point of a canister. A method is exported as canister_update__<name>, `
+      + `canister_query__<name> or canister_composite_query__<name>; the other entry points are ${hooks.join(', ')}.` });
+  assert.throws(() => canisterEntries(['canister_query__']), { message: 'canister_query__ has no method name after canister_query__' });
+  for (const hex of ['6', '6G', '6A', 'zz', '61_62']) assert.throws(() => canisterEntries([`canister_query_hex__${hex}`]),
+    { message: `canister_query_hex__${hex}: the name after _hex__ is not lowercase hexadecimal` });
+  for (const hex of ['ff', 'c3', 'eda080']) assert.throws(() => canisterEntries([`canister_update_hex__${hex}`]),
+    { message: `canister_update_hex__${hex}: the name after _hex__ is not UTF-8 text` });
+  for (const [hex, shown] of [['00', '\\u0000'], ['611f', 'a\\u001f'], ['7f', '\x7f']]) assert.throws(() => canisterEntries([`canister_query_hex__${hex}`]),
+    { message: `canister_query_hex__${hex}: the method name "${shown}" has a control character` });
+});
+
+test('two methods with one name are an error, whatever their kinds and spelling', () => {
+  for (const [first, second] of [['canister_query__a', 'canister_update__a'], ['canister_query__a', 'canister_query_hex__61'], ['canister_composite_query_hex__61', 'canister_update__a']])
+    assert.throws(() => canisterEntries([first, second]), { message: `Two entry points export the method "a": ${first} and ${second}. A method has one kind.` });
+});
+
+// Proposition: Lasm.Cli.Candidates.method_symbol_round_trip
+//   ∀ kind ∈ methodKinds, ∀ name : String, methodName name = true →
+//     canisterEntries [methodSymbol kind name] = .ok [(methodSymbol kind name, kind ++ " " ++ name)]
+test('every method name has a symbol that is a C identifier, and the link reads the name back from it', () => {
+  const alphabet = ['a', 'Z', '0', '_', '-', ' ', '.', '"', '\\', '?', '\t', '\n', '\r', 'ü', '€', '😀', '\ufeff', '\u0080'];
+  forAll(g => ({ kind: g.pick(kinds), name: g.string(alphabet, 0, 12) }), ({ kind, name }) => {
+    const symbol = methodSymbol(kind, name);
+    assert.match(symbol, /^[A-Za-z_][A-Za-z0-9_]*$/);
+    assert.deepEqual(canisterEntries([symbol]), [{ symbol, export: `${kind} ${name}` }]);
+  }, { runs: 1000 });
+  assert.equal(methodSymbol('canister_query', 'greet_2'), 'canister_query__greet_2');
+  assert.equal(methodSymbol('canister_update', 'gün'), 'canister_update_hex__67c3bc6e');
+});
+
+test('the C source: one export per entry; install and upgrade start Lean first, whether or not the program has a hook', () => {
+  const header = ['/* Generated by Lasm (src/ic/ic-entries.mjs): the canister\'s entry points. */', 'typedef struct lean_object lean_object;',
+    'extern void lasm_ic_start(void);', 'extern void lasm_ic_run(lean_object *(*entry)(void));'];
+  assert.equal(entriesSource(canisterEntries(['canister_query__greet', 'canister_heartbeat'])), [...header,
+    'extern lean_object *canister_query__greet(void);', 'extern lean_object *canister_heartbeat(void);',
+    '__attribute__((export_name("canister_init"))) void lasm_ic_entry_0(void) { lasm_ic_start(); }',
+    '__attribute__((export_name("canister_post_upgrade"))) void lasm_ic_entry_1(void) { lasm_ic_start(); }',
+    '__attribute__((export_name("canister_query greet"))) void lasm_ic_entry_2(void) { lasm_ic_run(canister_query__greet); }',
+    '__attribute__((export_name("canister_heartbeat"))) void lasm_ic_entry_3(void) { lasm_ic_run(canister_heartbeat); }', ''].join('\n'));
+  assert.equal(entriesSource(canisterEntries(['canister_post_upgrade', 'canister_init'])), [...header,
+    'extern lean_object *canister_post_upgrade(void);', 'extern lean_object *canister_init(void);',
+    '__attribute__((export_name("canister_post_upgrade"))) void lasm_ic_entry_0(void) { lasm_ic_start(); lasm_ic_run(canister_post_upgrade); }',
+    '__attribute__((export_name("canister_init"))) void lasm_ic_entry_1(void) { lasm_ic_start(); lasm_ic_run(canister_init); }', ''].join('\n'));
+});
+
+test('the C source: a name is a string literal that means that name (escapes, no trigraphs, UTF-8 as it is)', () => {
+  const name = 'a"b\\c??/d\te\nf\rgün😀';
+  const line = entriesSource(canisterEntries([methodSymbol('canister_query', name)])).split('\n').find(line => line.includes('canister_query a'));
+  assert.ok(line.startsWith('__attribute__((export_name("canister_query a\\"b\\\\c\\?\\?/d\\te\\nf\\rgün😀"))) void '), line);
+});

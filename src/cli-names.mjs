@@ -10,13 +10,14 @@
 // a build links the target's index (src/target-stamp.mjs), and
 // test/lasm-target.test.mjs fails on drift.
 export const buildTargets = Object.freeze(['node', 'lambda', 'lambda-edge', 'vercel', 'netlify', 'azure-functions', 'cloud-functions',
-  'workers', 'vercel-edge', 'netlify-edge', 'bun', 'deno', 'deno-deploy', 'supabase-edge', 'wasi', 'fastly', 'wasi-http', 'browser']);
+  'workers', 'vercel-edge', 'netlify-edge', 'bun', 'deno', 'deno-deploy', 'supabase-edge', 'wasi', 'fastly', 'wasi-http', 'ic', 'browser']);
 
 // Names people try for a target, and the target they mean: the platforms'
 // own names, never a name Lasm used before (no compatibility hints).
 export const targetAliases = { cloudflare: 'workers', 'cloudflare-workers': 'workers', worker: 'workers', aws: 'lambda', 'aws-lambda': 'lambda',
   cloudfront: 'lambda-edge', supabase: 'supabase-edge', 'deno-deploy-edge': 'deno-deploy', spin: 'wasi-http', wasmtime: 'wasi', web: 'browser',
-  vite: 'browser', 'google-cloud-functions': 'cloud-functions', 'cloud-run-functions': 'cloud-functions', 'vercel-functions': 'vercel', 'netlify-functions': 'netlify' };
+  vite: 'browser', 'google-cloud-functions': 'cloud-functions', 'cloud-run-functions': 'cloud-functions', 'vercel-functions': 'vercel', 'netlify-functions': 'netlify',
+  'internet-computer': 'ic', ic: 'ic', icp: 'ic', canister: 'ic' };
 /** ASCII letters lowercased, every other character kept: command and target
  * names are ASCII (and Unicode case mapping would match the Kelvin sign K to k). */
 export const asciiLower = text => text.replace(/[A-Z]/g, c => c.toLowerCase());

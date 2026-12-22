@@ -1,0 +1,5 @@
+{
+  "name": "lasm-ic-example",
+  "private": true,
+  "description": "A canister for the Internet Computer in Lean: lasm build Main.lean --target ic, then icp canister install … --wasm ic/main.wasm.gz"
+}

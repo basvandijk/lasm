@@ -31,7 +31,7 @@ if (!lasm) { console.error('usage: build-programs.mjs --lasm LASM_MJS [--work DI
 
 // How each target is built (the differential tester's own flags).
 const TARGET_FLAGS = {
-  node: [], wasi: ['--target', 'wasi'], 'wasi-http': ['--target', 'wasi-http'], fastly: ['--target', 'fastly'],
+  node: [], wasi: ['--target', 'wasi'], 'wasi-http': ['--target', 'wasi-http'], fastly: ['--target', 'fastly'], ic: ['--target', 'ic'],
   deno: ['--target', 'deno'], bun: ['--target', 'bun'], workers: ['--target', 'workers'],
   'browser-jspi': ['--target', 'browser', '--suspend', 'jspi'],
   // The edge link with Asyncify (edge-build.mjs: Supabase's functions suspend with Asyncify).

@@ -27,7 +27,7 @@ const targetList = buildTargets.join(', ');
 test('the target lists', () => {
   assert.deepEqual(edgeBuildTargets, ['workers', 'vercel-edge', 'netlify-edge', 'bun', 'deno', 'deno-deploy', 'supabase-edge']);
   assert.deepEqual(wasiBuildTargets, ['wasi', 'fastly', 'wasi-http']);
-  assert.deepEqual(buildTargets, ['node', ...Object.keys(packageTargets), ...edgeBuildTargets, ...wasiBuildTargets, 'browser']);
+  assert.deepEqual(buildTargets, ['node', ...Object.keys(packageTargets), ...edgeBuildTargets, ...wasiBuildTargets, 'ic', 'browser']);
   assert.deepEqual(fixedLayoutTargets, ['vercel-edge', 'netlify-edge']);
   assert.deepEqual(suspendModes, ['none', 'jspi']);
   assert.deepEqual(commandNames, ['build', 'run', 'dev', 'init', 'editor', 'cache']);
@@ -35,7 +35,7 @@ test('the target lists', () => {
   assert.ok(cliUsage.endsWith('Application arguments must follow --.'));
   for (const command of ['dev', 'build', 'init', 'editor', 'cache repair']) assert.ok(cliUsage.includes(`lasm ${command}`), command);
   // The target lists come from the tables (0.7-16).
-  assert.ok(cliUsage.includes('\n       lasm build <Main.lean> [--target node|lambda|lambda-edge|vercel|netlify|azure-functions|cloud-functions|workers|vercel-edge|netlify-edge|bun|deno|deno-deploy|supabase-edge|wasi|fastly|wasi-http|browser] [--output PATH] [--dev] [--allow-dev] [--suspend none|jspi] [--bundler]\n'));
+  assert.ok(cliUsage.includes('\n       lasm build <Main.lean> [--target node|lambda|lambda-edge|vercel|netlify|azure-functions|cloud-functions|workers|vercel-edge|netlify-edge|bun|deno|deno-deploy|supabase-edge|wasi|fastly|wasi-http|ic|browser] [--output PATH] [--dev] [--allow-dev] [--suspend none|jspi] [--bundler]\n'));
   assert.ok(!cliUsage.includes('lasm package'));
 });
 
@@ -154,12 +154,15 @@ test('target hints: aliases, near misses, and nothing for inherited names', () =
   for (const [alias, target] of [['cloudflare', 'workers'], ['cloudflare-workers', 'workers'], ['worker', 'workers'], ['aws', 'lambda'],
     ['aws-lambda', 'lambda'], ['cloudfront', 'lambda-edge'], ['supabase', 'supabase-edge'], ['deno-deploy-edge', 'deno-deploy'], ['spin', 'wasi-http'],
     ['wasmtime', 'wasi'], ['web', 'browser'], ['vite', 'browser'], ['google-cloud-functions', 'cloud-functions'],
-    ['cloud-run-functions', 'cloud-functions'], ['vercel-functions', 'vercel'], ['netlify-functions', 'netlify'], ['AWS', 'lambda']])
+    ['cloud-run-functions', 'cloud-functions'], ['vercel-functions', 'vercel'], ['netlify-functions', 'netlify'], ['AWS', 'lambda'],
+    ['internet-computer', 'ic'], ['IC', 'ic'], ['icp', 'ic'], ['Canister', 'ic']])
     assert.equal(targetHint(alias), ` (did you mean --target ${target}?)`, alias);
   assert.equal(targetHint('lambda-edg'), ' (did you mean --target lambda-edge?)');
   for (const word of ['constructor', 'toString', '__proto__', 'hasOwnProperty', 'kubernetes-cluster']) assert.equal(targetHint(word), '', word);
   // Names Lasm itself used before (azure, gcf, lambda-zip) get no hint of their own: no compatibility hints (0.7-24).
   for (const word of ['azure', 'gcf', 'lambda-zip']) assert.equal(targetHint(word), '', word);
+  // Two edits lead from any word of two letters to `ic`, so only its aliases suggest it.
+  for (const word of ['i', 'ci', 'xy', 'icq']) assert.equal(targetHint(word), '', word);
 });
 
 test('--suspend', () => {

@@ -4,8 +4,9 @@
 // for in buildTargets (src/cli-names.mjs), the order of Lasm.Target's
 // constructors (test/lasm-target.test.mjs). The Node build links it
 // (src/application-link.mjs: node, or the function platform it is built for);
-// the edge, browser and WASI links relink that build and replace its object
-// with their own (src/edge/edge-link.mjs, src/wasi/wasi-link.mjs).
+// the edge, browser, WASI and Internet Computer links relink that build and
+// replace its object with their own (src/edge/edge-link.mjs,
+// src/wasi/wasi-link.mjs, src/ic/ic-link.mjs).
 import { buildTargets } from './cli-names.mjs';
 
 /** The stamp object's file name in a link's work directory, by which the relinks find the Node build's. */

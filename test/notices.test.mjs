@@ -228,28 +228,28 @@ test('scripts/license/check-outputs.mjs: compliant outputs of every kind pass, b
     put('app/vite/lasm-manifest.json', JSON.stringify({ generator: 'vite', target: 'browser' }));
     put('app/vite/THIRD_PARTY_NOTICES.lasm.txt', browser);
     put('app/vite/assets/index-abc.js', 'x();\n' + notices.noticeBanner(browser, 'The app web app', 'THIRD_PARTY_NOTICES.lasm.txt (emitted by the Lasm Vite plugin)'));
-    // WASI kinds
-    for (const kind of ['wasi', 'fastly', 'wasi-http']) {
+    // WASI kinds and canisters
+    for (const kind of ['wasi', 'fastly', 'wasi-http', 'ic']) {
       const text = notices.targetNotices(node, kind);
-      put(`app/${kind}/out/build-info.json`, JSON.stringify({ target: kind, profile: 'wasi' }));
+      put(`app/${kind}/out/build-info.json`, JSON.stringify({ target: kind, profile: kind === 'ic' ? 'ic' : 'wasi' }));
       put(`app/${kind}/out/THIRD_PARTY_NOTICES.txt`, text);
       put(`app/${kind}/out/main.wasm`, notices.withCustomSection(emptyModule, notices.noticesSectionName, text));
     }
     put('app/fastly/pkg/app.tar.gz', gzipSync(Buffer.from('app/THIRD_PARTY_NOTICES.txt\0\0\0')));
     const outputs = findOutputs(join(root, 'app'));
-    assert.deepEqual(outputs.map(o => o.kind).sort(), ['browser', 'edge', 'edge', 'fastly', 'node', 'vite', 'wasi', 'wasi-http']);
+    assert.deepEqual(outputs.map(o => o.kind).sort(), ['browser', 'edge', 'edge', 'fastly', 'ic', 'node', 'vite', 'wasi', 'wasi-http']);
     for (const output of outputs) assert.deepEqual(checkOutput(output), [], output.directory);
     // Broken: GNU MP in the Wasm, no banner, no section, notices that list GMP, a package without notices.
     put('app/dist/program.wasm', Buffer.concat([emptyModule, Buffer.from('__gmpz_init')]));
     put('app/workers/lasm/program.mjs', 'async function Module(){}');
-    put('app/wasi/out/main.wasm', emptyModule);
+    put('app/wasi/out/main.wasm', emptyModule); put('app/ic/out/main.wasm', emptyModule);
     put('app/web/THIRD_PARTY_NOTICES.txt', browser.replace('=== musl ===', '=== GNU MP ===\nGNU LESSER GENERAL PUBLIC LICENSE\n=== musl ==='));
     put('app/fastly/pkg/app.tar.gz', gzipSync(Buffer.from('app/bin/main.wasm\0')));
     put('app/vite/assets/index-abc.js', 'x();');
     const problems = Object.fromEntries(findOutputs(join(root, 'app')).map(o => [o.kind + ':' + o.directory.split(/[\\/]app[\\/]/)[1], checkOutput(o)]));
     assert.match(problems['node:dist'].join(), /program\.wasm contains copyleft markers: __gmpz_/);
     assert.match(problems['edge:workers'].join(), /no legal banner/);
-    assert.match(problems['wasi:wasi/out'].join(), /no lasm\.notices section/);
+    for (const kind of ['wasi', 'ic']) assert.match(problems[`${kind}:${kind}/out`].join(), /no lasm\.notices section/);
     assert.match(problems['browser:web'].join(), /names a GNU-licensed component/);
     assert.match(problems['fastly:fastly/out'].join(), /has no THIRD_PARTY_NOTICES\.txt/);
     assert.deepEqual(problems['wasi-http:wasi-http/out'], []);

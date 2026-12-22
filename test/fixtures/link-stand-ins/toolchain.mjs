@@ -1,6 +1,6 @@
 // A stand-in compile and link toolchain for unit tests of Lasm's link plans
 // (test/application-link-plan.test.mjs, test/edge-link-plan.test.mjs,
-// test/wasi-link-plan.test.mjs). It is small but behaves like the real tools in
+// test/wasi-link-plan.test.mjs, test/ic-link-plan.test.mjs). It is small but behaves like the real tools in
 // the ways the link plans observe:
 //   compileC     a C "compiler": top-level functions and globals, and the calls
 //                and global references of each body in order, become a

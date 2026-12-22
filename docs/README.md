@@ -24,6 +24,7 @@ in the current release on npm (`npm view @lasm/cli version`).
 | [Edge functions](EDGE.md) | Cloudflare Workers, Vercel Edge, Netlify Edge, Deno Deploy, Supabase Edge Functions: the single-threaded profile and its limits | 0.2.0 |
 | [Bun and Deno](BUN_DENO.md) | Run the compiler and your programs on Bun or Deno | 0.2.0 |
 | [WASI, wasi-http and Fastly Compute](WASI.md) | Standard WebAssembly with no JavaScript: wasmtime, wasmer, Spin, Fastly | 0.3.0 |
+| [The Internet Computer](IC.md) | Canisters: entry points, the System API from Lean, what the runtime does there | 0.12.0 |
 | [Browser apps](BROWSER.md) | `--target browser`, the loader and mount API, `Lasm.JS.Web` (the whole web platform, generated) and `Lasm.UI.Mount`, the Vite plugin | 0.3.0 |
 | [Frontends in Lean (`Lasm.UI`)](UI.md) | The Elm architecture, `html!` markup, commands, subscriptions, routing, SSR and hydration | 0.3.0 |
 | [The whole stack](../templates/fullstack) | A server with plain REST routes and a `Lasm.UI` app calling them with `Cmd.task` and `fetch`, sharing Lean types | 0.10.0 |
@@ -64,7 +65,8 @@ Edge (0.2.0): [Cloudflare Workers](deploy/workers.md) ·
 [Deno Deploy](deploy/deno-deploy.md) · [Supabase Edge Functions](deploy/supabase-edge.md)
 
 WebAssembly hosts and browsers (0.3.0): [Fastly Compute](deploy/fastly.md) ·
-[WASI and Spin](WASI.md) · [static hosting for browser apps](deploy/browser.md)
+[WASI and Spin](WASI.md) · [static hosting for browser apps](deploy/browser.md) ·
+[the Internet Computer](IC.md) (0.12.0)
 
 ## 5. Project internals and history
 

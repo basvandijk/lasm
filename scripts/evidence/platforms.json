@@ -131,6 +131,14 @@
       "L3": null
     },
     {
+      "id": "ic",
+      "row": "Internet Computer",
+      "L0": [{ "workflow": "release-checks.yml", "job": "^wasi / ic$" }],
+      "L1": [{ "workflow": "release-checks.yml", "job": "^wasi / ic$" }],
+      "L2": null,
+      "L3": null
+    },
+    {
       "id": "browser",
       "row": "Browsers",
       "L0": [{ "workflow": "release-checks.yml", "job": "^browser / build$" }],

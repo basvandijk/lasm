@@ -27,6 +27,7 @@ inductive Target where
   | wasi
   | fastly
   | wasiHttp
+  | ic
   | browser
   deriving DecidableEq, Repr, Inhabited
 
@@ -49,6 +50,7 @@ def Target.name : Target → String
   | .wasi => "wasi"
   | .fastly => "fastly"
   | .wasiHttp => "wasi-http"
+  | .ic => "ic"
   | .browser => "browser"
 
 instance : ToString Target := ⟨Target.name⟩

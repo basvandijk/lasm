@@ -11,7 +11,7 @@ import { hashFile, managedCacheDirectory, sessionTrusted, verificationRecords } 
 import { withCacheLease } from './cache-lifecycle.mjs';
 import { applicationRuntime } from './application-runtime.mjs';
 import { applicationSources, findApplicationProject, assertDefinesMain } from './application-sources.mjs';
-import { glueHeaders, importsLibrary, librarySources, libraryModules } from './lasm-library.mjs';
+import { glueHeaders, icGlueSource, importsLibrary, librarySources, libraryModules, usesSystemApi } from './lasm-library.mjs';
 import { ensureProgramLibrary, libraryRoot } from './lazy-library.mjs';
 import { ensureLakeLibrary } from './lake-library.mjs';
 import { planNodeModules, copyNodeModulesAsync } from './application-npm.mjs';
@@ -140,6 +140,9 @@ async function buildLockedApplication(source, { output, rebuild = false, verbose
     }
     generated = { ...generated, sources: [...generated.sources, ...library.sources], inputs: [...generated.inputs, ...library.inputs] };
   }
+  // The Internet Computer's System API (docs/IC.md): any target links a program that declares it.
+  if (usesSystemApi(generated.sources))
+    generated = { ...generated, sources: [...generated.sources, icGlueSource], inputs: [...generated.inputs, { module: 'lasm_ic0_bindings.c', source: icGlueSource }] };
   // npm packages for Lasm.JS: package.json next to the lakefile (or the source).
   const nodeModules = planNodeModules(directory);
   // Lasm.JS bindings must name existing JavaScript functions. Lean reads them

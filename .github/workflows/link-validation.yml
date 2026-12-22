@@ -26,6 +26,7 @@ on:
       - 'src/edge/edge-link.mjs'
       - 'src/edge/edge-build.mjs'
       - 'src/wasi/wasi-link.mjs'
+      - 'src/ic/ic-link.mjs'
       - 'src/link-toolchain.json'
       - 'src/managed-link-toolchain.mjs'
       - 'src/application-runtimes.json'
@@ -46,6 +47,7 @@ on:
       - 'src/edge/edge-link.mjs'
       - 'src/edge/edge-build.mjs'
       - 'src/wasi/wasi-link.mjs'
+      - 'src/ic/ic-link.mjs'
       - 'src/link-toolchain.json'
       - 'src/managed-link-toolchain.mjs'
       - 'src/application-runtimes.json'
@@ -142,7 +144,7 @@ jobs:
           if [ -z "$SEED" ]; then if [ "$SCOPE" = pr ]; then SEED=$(( 16#$(echo "$HEAD_SHA" | cut -c1-7) % 1000000 )); else SEED=$(( ${{ github.run_id }} % 1000000000 )); fi; fi
           echo "scope $SCOPE, seed $SEED" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$SCOPE" = pr ]; then
-            SET="--programs 1 --feature-programs 1 --targets node,wasi,deno,supabase-edge --profiles release --examples hello:node+wasi,wasi-http:wasi-http,fastly:fastly"
+            SET="--programs 1 --feature-programs 1 --targets node,wasi,deno,supabase-edge --profiles release --examples hello:node+wasi,wasi-http:wasi-http,fastly:fastly,ic:ic"
           else
             SET="--programs 6 --feature-programs 4 --targets node,wasi,deno,bun,browser-jspi,supabase-edge --profiles release,dev --examples hello:node+wasi+deno,wasi-cli:wasi,edge-pure:workers+deno,wasi-http:wasi-http,fastly:fastly"
           fi

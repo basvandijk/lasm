@@ -48,6 +48,7 @@ test and deploy.
 | Static hosting and CDNs (browser apps, from 0.3.0) | [browser.md](browser.md) | `lasm build --target browser` writes a static site (GitHub Pages, Cloudflare Pages, Netlify, Vercel, S3 + CloudFront, nginx), checked against its manifest, with `_headers`. |
 | Fastly Compute (from 0.3.0) | [fastly.md](fastly.md) | A standard WASI module with Fastly's host calls, not a Node process: `lasm build --target fastly`, tested with Viceroy. |
 | WASI hosts, wasi-http and Spin (from 0.3.0) | [WASI.md](../WASI.md) | `--target wasi` (wasmtime, wasmer, `node:wasi`), `--target wasi-http` (`wasmtime serve`, Spin's HTTP trigger); `lasm init --template fetch --deploy spin` adds `spin.toml`. |
+| The Internet Computer (from 0.12.0) | [IC.md](../IC.md) | A canister, not a Node process: `lasm build --target ic` writes the module that `icp canister install --wasm` takes, tested in PocketIC. |
 | Cloudflare Workers (from 0.2.0) | [workers.md](workers.md) | An edge isolate, not a Node process: `lasm build --target workers`, tested with `wrangler dev`. |
 | Vercel Edge Functions (from 0.2.0) | [vercel-edge.md](vercel-edge.md) | `lasm build --target vercel-edge`, tested with `vercel build` offline and Vercel's `edge-runtime` package. |
 | Netlify Edge Functions (from 0.2.0) | [netlify-edge.md](netlify-edge.md) | `lasm build --target netlify-edge`, tested with `netlify build --offline` and `netlify dev --offline`. |

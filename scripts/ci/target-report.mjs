@@ -9,7 +9,8 @@
 //     (lasm/edge-start.mjs), started in Node as scripts/edge/check-worker.mjs does;
 //   - wasi and fastly: main.wasm under Node's node:wasi (Fastly's host calls stubbed:
 //     Print.lean makes none);
-//   - wasi-http: Http.lean under `wasmtime serve`, which answers the line.
+//   - wasi-http: Http.lean under `wasmtime serve`, which answers the line;
+//   - ic: Canister.lean, started in Node on a System API that only prints.
 // The browser's is test/fixtures/js-core's target section in headless Chromium (same workflow).
 //   node scripts/ci/target-report.mjs LASM_BIN WORK_DIR WASMTIME [REPORT.json]
 import { execFileSync, spawn } from 'node:child_process';
@@ -106,6 +107,19 @@ async function runWasiHttp(file) {
   } finally { child.kill(); }
 }
 
+/** Starts a canister on a System API that only prints, and returns what its `main` printed. */
+async function runCanister(file) {
+  const module = await WebAssembly.compile(readFileSync(file));
+  let instance, printed = '';
+  const debug_print = (address, size) => { printed += new TextDecoder().decode(new Uint8Array(instance.exports.memory.buffer, address, size)) + '\n'; };
+  // Starting calls these two functions and nothing else of the System API.
+  const ic0 = { debug_print, time: () => 0n };
+  for (const { name } of WebAssembly.Module.imports(module)) ic0[name] ??= () => { throw new Error(`the canister called ic0.${name}`); };
+  instance = await WebAssembly.instantiate(module, { ic0 });
+  instance.exports.canister_init();
+  return printed;
+}
+
 async function report(target) {
   if (target === 'browser') return { skipped: 'test/fixtures/js-core target section (headless Chromium)' };
   if (target === 'node') { build('Print.lean', 'node', 'out/node'); return { output: runNode(join(project, 'out/node/main.mjs')) }; }
@@ -116,6 +130,7 @@ async function report(target) {
   }
   if (target === 'wasi' || target === 'fastly') { build('Print.lean', target, `out/${target}`); return { output: await runWasi(join(project, 'out', target, 'main.wasm')) }; }
   if (target === 'wasi-http') { build('Http.lean', target, 'out/wasi-http'); return { output: await runWasiHttp(join(project, 'out/wasi-http/main.wasm')) }; }
+  if (target === 'ic') { build('Canister.lean', target, 'out/ic'); return { output: await runCanister(join(project, 'out/ic/main.wasm')) }; }
   throw new Error(`no runner for --target ${target}`);
 }
 

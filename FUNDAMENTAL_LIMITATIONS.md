@@ -11,7 +11,7 @@ These current restrictions must not be mistaken for fundamental limitations:
 | --- | --- |
 | Signed JavaScript heap indexing above 2 GiB | Fixed SDK port defect; regression passes in Node. |
 | Host calls stalled above 4 GiB | Repaired bridge defect triggered by Node truncating cloned typed-array offsets. Numeric-offset requests and the original high-memory Lean test pass in Node. Broader full-suite validation remains necessary. |
-| Memory ceiling per target | Link settings, not Lean limits. Node links wasm64 with 64-bit memory (`-sMEMORY64=1`, 8 GiB maximum; `src/application-link.mjs`). The edge, Bun/Deno and browser builds (`src/edge/edge-link.mjs`, `-sMEMORY64=2`) and WASI/Fastly builds (`src/wasi/wasi-link.mjs`, Binaryen `--memory64-lowering`) lower wasm64 code to 32-bit memory with a 2 GiB maximum. `USize` and `size_t` stay 64-bit on every target, because the code is wasm64 throughout. |
+| Memory ceiling per target | Link settings, not Lean limits. Node links wasm64 with 64-bit memory (`-sMEMORY64=1`, 8 GiB maximum; `src/application-link.mjs`). The edge, Bun/Deno and browser builds (`src/edge/edge-link.mjs`, `-sMEMORY64=2`) and WASI/Fastly builds (`src/wasi/wasi-link.mjs`, Binaryen `--memory64-lowering`) lower wasm64 code to 32-bit memory with a 2 GiB maximum; Internet Computer builds (`src/ic/ic-link.mjs`) do so with a 4 GiB maximum. `USize` and `size_t` stay 64-bit on every target, because the code is wasm64 throughout. |
 | Missing runtime externs, module initializers, or compiled symbol lookup | Implementation gaps. |
 | Native libraries lacking a Wasm build or host adapter | Missing integration; evaluate the actual dependency before claiming impossibility. |
 | Test deadlines or resource exhaustion under instrumentation | Investigate separately with documented parallel-harness adjustments. |
@@ -45,6 +45,7 @@ def sumTo : List Nat → Nat
 | WASI on `node:wasi` | 9,535 | — (Node's main thread stack) |
 | Edge output (`workers`, `vercel-edge`, `netlify-edge`, `deno-deploy`, `supabase-edge`, `bun`, `deno`) and the browser | 9,169 on Node's V8, 9,657 on Deno, 10,876 on SpiderMonkey 158 (Firefox's engine), 73,192 on Bun 1.4.4 (CI, Linux x64); workerd is V8 like Node ([EDGE.md](docs/EDGE.md#1-single-threaded-lean-runtime)) | — (the platform's stack) |
 | Fastly, `wasi-http` | the platform's stack | — |
+| Internet Computer (`--target ic`) | 109,217 on PocketIC 16.1.0 (measured 2026-12-22) | — (the replica's limit) |
 
 Other functions get more or fewer frames: under Node with the default stack, a
 recursion carrying 18 arguments reached 2,625,878 frames (native 2,371,093), and

@@ -1,5 +1,6 @@
 // The compact runtime-initialization wrappers of the edge and browser link
-// (docs/BROWSER.md, size). The Node build plans which module initializers run
+// (docs/BROWSER.md, size) and of the Internet Computer's (docs/IC.md). The
+// Node build plans which module initializers run
 // (src/application-initialization.mjs) and wraps every initializer in the
 // program's import closure: a skipped one calls, in order, the wrappers of the
 // initializers it would have called. A small program keeps a handful of

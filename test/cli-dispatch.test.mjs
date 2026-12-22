@@ -1,7 +1,7 @@
 // The command dispatcher (src/application-cli.mjs runApplicationCli) in-process,
 // with stand-ins for the build pipeline: which command runs with which
-// options, the messages it prints, the edge, WASI and browser relinks, the
-// run step and its exit code, and the error reports (reportCliError).
+// options, the messages it prints, the edge, WASI, Internet Computer and
+// browser relinks, the run step and its exit code, and the error reports (reportCliError).
 // The stand-ins replace only the modules application-cli.mjs imports itself.
 import assert from 'node:assert/strict';
 import { after, beforeEach, test } from 'node:test';
@@ -17,6 +17,7 @@ const stubs = {
   './application-build-client.mjs': forward('build', ['buildApplicationWithProgress']),
   './edge/edge-build.mjs': `export * from ${JSON.stringify(real('edge/edge-build.mjs'))};\n` + forward('edge', ['findEdgeProgram', 'linkCachedEdgeProgram', 'writeEdgeOutput']),
   './wasi/wasi-build.mjs': `export * from ${JSON.stringify(real('wasi/wasi-build.mjs'))};\n` + forward('wasi', ['wasiProgramKey', 'cachedWasiProgram', 'linkCachedWasiProgram', 'writeWasiOutput']),
+  './ic/ic-build.mjs': forward('ic', ['icProgramKey', 'cachedIcProgram', 'linkCachedIcProgram', 'writeIcOutput']),
   './application-runtime.mjs': forward('runtime', ['applicationRuntime']),
   './managed-lean.mjs': forward('lean', ['selectLeanVersion']) + '\nexport const toolchainCatalog = { lean: new Proxy({}, { get: (_, version) => ({ commit: "commit-" + String(version) }) }) };',
   './application-sources.mjs': forward('sources', ['findApplicationProject']),
@@ -87,6 +88,12 @@ beforeEach(() => {
       cachedWasiProgram: record('cachedWasiProgram', 'cached-wasi'),
       linkCachedWasiProgram: record('linkCachedWasiProgram', 'linked-wasi'),
       writeWasiOutput: record('writeWasiOutput', undefined),
+    },
+    ic: {
+      icProgramKey: record('icProgramKey', 'ic-key'),
+      cachedIcProgram: record('cachedIcProgram', 'cached-ic'),
+      linkCachedIcProgram: record('linkCachedIcProgram', 'linked-ic'),
+      writeIcOutput: record('writeIcOutput', undefined),
     },
     runtime: { applicationRuntime: record('applicationRuntime', 'node-runtime') },
     lean: { selectLeanVersion: record('selectLeanVersion', { version: '4.99.0', source: 'lean-toolchain' }) },
@@ -183,7 +190,7 @@ test('the retired binding configurations are refused before anything runs', asyn
 });
 
 test('dev builds for deployment targets are refused before building unless --allow-dev', async () => {
-  for (const target of ['lambda', 'workers', 'fastly', 'vercel-edge'])
+  for (const target of ['lambda', 'workers', 'fastly', 'vercel-edge', 'ic'])
     await assert.rejects(cli(['build', source, '--dev', '--target', target]),
       { message: `lasm build --dev --target ${target}: dev builds are not for deployment. Drop --dev, or add --allow-dev to package a dev build anyway.` });
   assert.deepEqual(calls, []);
@@ -366,6 +373,33 @@ test('WASI targets: a cached module, or a new link with its label', async () => 
   await cli(['build', source, '--target', 'wasi', '--verbose']);
   assert.equal(lines.error[0], '[lasm] tools ready');
   assert.equal(named('linkCachedWasiProgram')[0][0].verbose, true);
+});
+
+test('the Internet Computer: the same steps with its own functions', async () => {
+  globalThis.cliStandIns.build.buildApplicationWithProgress = record('build', (input, options) => ({ output: 'node-out', linkWork: linkWork() }));
+  assert.equal(await cli(['build', source, '--target', 'ic', '--output', 'c']), 0);
+  const [[, options]] = named('build');
+  assert.equal(options.keepLinkWork, 'if-built'); assert.equal('output' in options, false);
+  const [[key]] = named('icProgramKey');
+  assert.deepEqual({ ...key, result: undefined }, { result: undefined, edge: 'edge-runtime', toolchain: 'toolchain', target: 'ic' });
+  assert.deepEqual(named('cachedIcProgram').map(([, target, k]) => [target, k]), [['ic', 'ic-key']]);
+  assert.ok(!existsSync(key.result.linkWork));
+  assert.deepEqual(named('writeIcOutput').map(([written]) => ({ ...written, result: undefined })), [{ target: 'ic', source, projectDirectory: project,
+    result: undefined, edge: 'edge-runtime', program: 'cached-ic', output: 'c', cacheHit: true }]);
+  assert.deepEqual(named('autoSetupEditor'), [[source]]);
+  // Not cached: the Node build is linked again for its inputs, and a dev build has to be allowed.
+  calls = []; lines.error = [];
+  globalThis.cliStandIns.ic.cachedIcProgram = () => null;
+  globalThis.cliStandIns.build.buildApplicationWithProgress = record('build', (input, options) => ({ linkWork: options.keepLinkWork === true ? linkWork() : undefined }));
+  assert.equal(await cli(['build', source, '--target', 'ic', '--dev', '--allow-dev']), 0);
+  assert.deepEqual(named('build').map(([, o]) => [o.keepLinkWork, o.profile]), [['if-built', 'dev'], [true, 'dev']]);
+  assert.deepEqual(lines.error, ['[lasm] Linking for the Internet Computer…']);
+  assert.deepEqual([named('startElapsedTicker'), named('stopTicker')], [[['Linking for the Internet Computer']], [['Linking for the Internet Computer']]]);
+  const [[link]] = named('linkCachedIcProgram');
+  assert.deepEqual({ ...link, result: undefined }, { result: undefined, nodeRuntime: 'node-runtime', edge: 'edge-runtime', toolchain: 'toolchain', target: 'ic', key: 'ic-key', verbose: false });
+  assert.ok(!existsSync(link.result.linkWork));
+  assert.deepEqual([named('writeIcOutput')[0][0].program, named('writeIcOutput')[0][0].cacheHit], ['linked-ic', false]);
+  assert.deepEqual(calls.filter(([name]) => /wasi/i.test(name)), []);
 });
 
 test('WASI: LASM_KEEP_LINK_WORK keeps the link inputs of a cached module', async () => {

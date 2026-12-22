@@ -167,13 +167,18 @@ export async function buildEdge(input, target, buildOptions, verbose, { build, l
 
 /** The steps of buildHosted that are the target's own, and its name in their messages. */
 async function hostedTarget(target) {
+  if (target === 'ic') {
+    const { icProgramKey, cachedIcProgram, linkCachedIcProgram, writeIcOutput } = await import('./ic/ic-build.mjs');
+    return { platform: 'the Internet Computer', programKey: icProgramKey, cachedProgram: cachedIcProgram, linkCachedProgram: linkCachedIcProgram, writeOutput: writeIcOutput };
+  }
   const { wasiProgramKey, cachedWasiProgram, linkCachedWasiProgram, writeWasiOutput } = await import('./wasi/wasi-build.mjs');
   return { platform: { fastly: 'Fastly Compute', 'wasi-http': 'wasi-http' }[target] ?? 'WASI',
     programKey: wasiProgramKey, cachedProgram: cachedWasiProgram, linkCachedProgram: linkCachedWasiProgram, writeOutput: writeWasiOutput };
 }
 
 /** Targets with a C host in place of JavaScript: the program relinked as a standard
- * WASI module with Lasm's C WASI host (docs/WASI.md). Like edge builds, an unchanged
+ * WASI module with Lasm's C WASI host (docs/WASI.md), or as an Internet Computer
+ * canister with its C host for canisters (docs/IC.md). Like edge builds, an unchanged
  * Node build reuses its cached program; otherwise the build keeps its link inputs. */
 async function buildHosted(input, target, buildOptions, verbose) {
   const { rm } = await import('node:fs/promises');
@@ -266,7 +271,7 @@ export async function runApplicationCli(argv) {
   // A dev build refused by packaging is refused before it is built.
   if (target && !['node', 'bun', 'deno', 'wasi', 'browser'].includes(target) && options.profile === 'dev' && !allowDev)
     throw new Error(`lasm build --dev --target ${target}: dev builds are not for deployment. Drop --dev, or add --allow-dev to package a dev build anyway.`);
-  if ((await import('./wasi/wasi-build.mjs')).wasiTargets[target]) {
+  if (target === 'ic' || (await import('./wasi/wasi-build.mjs')).wasiTargets[target]) {
     await buildHosted(options.input, target, buildOptions, options.verbose);
     await editor();
     return 0;

@@ -1,0 +1,5 @@
+{
+  "name": "lasm-ic-abi-fixture",
+  "private": true,
+  "description": "The Internet Computer target's conformance checks in PocketIC: lasm build Main.lean --target ic"
+}

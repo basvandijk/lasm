@@ -17,6 +17,7 @@ For a new project, use `npm create @lasm@latest` with a [template](../README.md#
 | [wasi-http](wasi-http) | An HTTP server on the wasi:http interfaces themselves (`Lasm.WASI.Http`, generated from the WASI WIT): the routes of `fetch` | `npx @lasm/cli build Main.lean --target wasi-http && wasmtime serve wasi-http/main.wasm` |
 | [edge-pure](edge-pure) | A pure-Lean Cloudflare Worker (also Vercel/Netlify Edge, Deno Deploy, Supabase) | `npx @lasm/cli build Main.lean --target workers` |
 | [wasi-cli](wasi-cli) | A command-line program as a standard WASI module | `npx @lasm/cli build Main.lean --target wasi` |
+| [ic](ic) | A canister for the Internet Computer: queries, an update and a counter that outlasts upgrades | `npx @lasm/cli build Main.lean --target ic` |
 | [ui](ui) | Browser apps with `Lasm.UI`: counter, TodoMVC with proofs, feature demo, benchmark | `npx @lasm/cli dev Main.lean --target browser` |
 
 Maintainer fixtures, kept as regression tests and not the way to start:
