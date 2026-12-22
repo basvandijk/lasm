@@ -1,0 +1,14 @@
+    Addr      Off     Size Out     In      Symbol
+       -        8        6 TYPE
+       -        e        5 FUNCTION
+       -       13        7 TABLE
+       -       1a        5 MEMORY
+       -       1f       13 EXPORT
+       -       32       34 CODE
+       -       33       22         d.o:(hook)
+       -       33       22                 hook
+       -       55        f         d.o:(entry)
+       -       55        f                 entry
+       -       66       26 CUSTOM(name)
+       -       8c       7a CUSTOM(producers)
+       -      106       a1 CUSTOM(target_features)

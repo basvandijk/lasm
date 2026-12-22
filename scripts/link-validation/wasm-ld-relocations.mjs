@@ -159,6 +159,13 @@ export function readObject(bytes) {
   return object;
 }
 
+/** The functions that an object file exports under names of its own (clang's export_name):
+ * [[the export's name, the function's symbol]]. */
+export function namedExports(bytes) {
+  const object = readObject(bytes), symbols = new Map(object.symbols.filter(s => s.kind === 0 && !s.undefined).map(s => [s.index, s.name]));
+  return object.module.exports.filter(e => e.kind === 'func').map(e => [e.name, symbols.get(e.index)]);
+}
+
 function readField(bytes, at, kind) {
   const r = new Reader(bytes, at);
   if (kind.startsWith('uleb')) return r.ulebBig();

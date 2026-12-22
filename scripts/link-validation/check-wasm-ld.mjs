@@ -18,7 +18,7 @@ import { readFileSync, readdirSync, existsSync, writeFileSync, appendFileSync, s
 import { join } from 'node:path';
 import { checkLink, readModule } from './wasm-ld-map.mjs';
 import { corruptions, prng } from './corrupt-map.mjs';
-import { checkRelocations, inputReader } from './wasm-ld-relocations.mjs';
+import { checkRelocations, inputReader, namedExports } from './wasm-ld-relocations.mjs';
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => { const i = args.lastIndexOf(name); return i >= 0 ? args[i + 1] : fallback; };
@@ -44,7 +44,8 @@ for (const directory of links) {
   const meta = existsSync(join(directory, 'evidence.json')) ? JSON.parse(readFileSync(join(directory, 'evidence.json'), 'utf8')) : {};
   const bytes = readFileSync(join(directory, 'linked.wasm')), mapText = readFileSync(join(directory, 'link.map'), 'utf8');
   const started = performance.now();
-  const { problems, stats } = checkLink(bytes, mapText);
+  const exportSymbols = new Map(Object.values(meta.objects ?? {}).flatMap(copy => namedExports(readFileSync(join(directory, copy)))));
+  const { problems, stats } = checkLink(bytes, mapText, { exportSymbols });
   // Relocations (wasm-ld-relocations.mjs): each function against its input object.
   let relocationStats = null;
   if (relocations && !problems.length) {
@@ -62,9 +63,9 @@ for (const directory of links) {
   catch (error) { problems.push(`the module does not validate (V8): ${error.message}`); }
   const result = { directory, kind: meta.kind, bytes: bytes.length, problems, stats, relocationStats, ms: Math.round(performance.now() - started), missed: [] };
   if (selfTest > 0 && !problems.length) {
-    const names = readModule(bytes).exports.filter(e => e.kind === 'func').map(e => e.name);
+    const names = readModule(bytes).exports.filter(e => e.kind === 'func').map(e => exportSymbols.get(e.name) ?? e.name);
     for (const { kind, text } of corruptions(mapText, random, selfTest, names)) {
-      const found = checkLink(bytes, text).problems;
+      const found = checkLink(bytes, text, { exportSymbols }).problems;
       if (!found.length) result.missed.push(kind);
     }
     result.selfTests = selfTest;

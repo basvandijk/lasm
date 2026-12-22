@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { checkLink, parseMap, readModule, initMemoryOperations } from '../scripts/link-validation/wasm-ld-map.mjs';
 import { corruptions, prng } from '../scripts/link-validation/corrupt-map.mjs';
-import { checkRelocations, inputReader, readArchive, readObject, relocTypes } from '../scripts/link-validation/wasm-ld-relocations.mjs';
+import { checkRelocations, inputReader, namedExports, readArchive, readObject, relocTypes } from '../scripts/link-validation/wasm-ld-relocations.mjs';
 import { linkEvidenceDirectory, saveLinkEvidence } from '../src/test-switches.mjs';
 
 const fixtures = new URL('./fixtures/link-validation/', import.meta.url);
@@ -163,4 +163,18 @@ test('relocations: a site holding another symbol, or a byte changed outside the 
   assert.deepEqual(missing.problems, []);
   assert.equal(missing.stats.functions, 0);
   assert.equal(missing.stats.functionsMissingInput, 5);
+});
+
+test('an export that an object names itself resolves to that object\'s function, not to the one of that name', () => {
+  const { bytes, map } = load('exports');
+  const exportSymbols = new Map(namedExports(fromFixtures('d.o')));
+  assert.deepEqual([...exportSymbols], [['hook', 'entry']]);
+  const { problems, stats } = checkLink(bytes, map, { exportSymbols });
+  assert.deepEqual(problems, []);
+  assert.equal(stats.exportsResolved, 1);
+  assert.match(checkLink(bytes, map).problems.join(), /^export hook: function 1, the map defines hook as function 0$/, 'without the object');
+  // The export's function must be the object's: the map says that `entry` is the other one.
+  const swapped = map.replace(/ hook$/m, ' HOOK').replace(/ entry$/m, ' hook').replace(/ HOOK$/m, ' entry');
+  assert.match(checkLink(bytes, swapped, { exportSymbols }).problems.join(), /export hook: function 1, the map defines entry as function 0/);
+  assert.deepEqual(namedExports(fromFixtures('c.o')), [], 'an object without export_name');
 });

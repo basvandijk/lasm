@@ -321,8 +321,9 @@ const hex = value => '0x' + value.toString(16);
 const tlsSegment = name => name === '.tdata' || name === '.tbss' || name.startsWith('.tdata.') || name.startsWith('.tbss.');
 
 /** Every way the module and its map disagree (an empty list: they agree), and
- * what was checked. */
-export function checkLink(bytes, mapText, { customSections = defaultCustomSections, maxProblems = 200 } = {}) {
+ * what was checked. `exportSymbols`: the symbol of each export that an input
+ * object names itself (wasm-ld-relocations.mjs namedExports). */
+export function checkLink(bytes, mapText, { customSections = defaultCustomSections, maxProblems = 200, exportSymbols = new Map() } = {}) {
   const problems = [];
   const problem = text => { if (problems.length < maxProblems) problems.push(text); else if (problems.length === maxProblems) problems.push('… more problems not listed'); };
   const stats = { sections: 0, functions: 0, functionSymbols: 0, segments: 0, bssSegments: 0, chunks: 0, dataSymbols: 0,
@@ -481,14 +482,14 @@ export function checkLink(bytes, mapText, { customSections = defaultCustomSectio
   }
   if (module.names?.error) problem(`name section: ${module.names.error}`);
 
-  // Exports resolve to the definitions the map gives their names.
+  // Exports resolve to the definitions the map gives their symbols, which are their names if no object says otherwise.
   const functionCount = module.imports.func + module.functionTypes;
   for (const e of module.exports) {
     if (e.kind === 'func') {
       if (e.index >= functionCount) { problem(`export ${e.name}: function ${e.index} does not exist`); continue; }
-      const defined = symbolFunctions.get(e.name);
+      const symbol = exportSymbols.get(e.name) ?? e.name, defined = symbolFunctions.get(symbol);
       if (!defined) { stats.exportsUnnamed++; continue; }
-      if (!defined.includes(e.index)) problem(`export ${e.name}: function ${e.index}, the map defines ${e.name} as function ${defined.join(', ')}`);
+      if (!defined.includes(e.index)) problem(`export ${e.name}: function ${e.index}, the map defines ${symbol} as function ${defined.join(', ')}`);
       else stats.exportsResolved++;
     } else if (e.kind === 'global') {
       if (e.index >= totalGlobals) { problem(`export ${e.name}: global ${e.index} does not exist`); continue; }

@@ -1457,7 +1457,8 @@ shares no code with the link driver it checks):
   segments overlap, and all fit the initial memory;
 - each map global's index exists, once, named as the name section names it;
 - an export whose name is a map symbol refers to the function or global that
-  symbol is on;
+  symbol is on, and one that an input object names itself (`export_name`) to that
+  object's function;
 - the module validates (V8's `WebAssembly.validate`);
 - relocations (`--relocations`, `scripts/link-validation/wasm-ld-relocations.mjs`):
   every function and data chunk the map attributes to an input object (an

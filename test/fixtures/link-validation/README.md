@@ -1,4 +1,4 @@
-Three small wasm-ld links and their maps, for test/link-validation.test.mjs.
+Small wasm-ld links and their maps, for test/link-validation.test.mjs.
 Built with the managed link toolchain's clang and wasm-ld (LLD 24.0.0, Emscripten 6.0.9):
 
     clang --target=wasm64-unknown-unknown -O1 -ffunction-sections -fdata-sections -matomics -mbulk-memory -c a.c -o a.o  # and b.c
@@ -15,3 +15,9 @@ check; the objects are kept beside it:
 
     llvm-ar rc libb.a b.o
     wasm-ld -mwasm64 --import-memory --shared-memory --max-memory=1048576 -o archive.wasm a.o c.o libb.a -Map=archive.map --export=helper --strip-debug --wrap=helper
+
+exports has an export that the object names itself (d.c: `export_name`), with
+the name of another function; d.o is kept beside it:
+
+    clang --target=wasm64-unknown-unknown -O1 -ffunction-sections -fdata-sections -c d.c -o d.o
+    wasm-ld -mwasm64 --no-entry -o exports.wasm d.o -Map=exports.map --strip-debug
