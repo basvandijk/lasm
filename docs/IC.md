@@ -277,6 +277,14 @@ Lean ─▶ C ─▶ wasm64 objects (the Node build, cached) ──┐
   link replaces the Node build's initializer wrappers with the compact ones of
   the edge link ([`edge-initializers.mjs`](../src/edge/edge-initializers.mjs)).
 - **`-O3`, not `-Oz`.** A canister pays for each instruction that it executes.
+- **Functions of a limited size.** The replica refuses a module if one of its
+  functions is too complex: a call or a branch counts 50, most other
+  instructions 1 to 3, and a function may have a million. By default wasm-opt
+  inlines a function that has only one caller, whatever its size, and so makes
+  such functions of many small ones. The link sets two limits: a function of
+  more than 3,000 of wasm-opt's expressions stays one
+  (`--one-caller-inline-max-function-size`), and nothing is inlined into a
+  function that has grown to 100 kB (`--inline-max-combined-binary-size`).
 - **Imports.** The link fails if the module imports anything but the functions
   of [`src/ic/ic0.h`](../src/ic/ic0.h).
 - **The same bytes.** The same program gives the same `main.wasm`, wherever the
@@ -288,17 +296,17 @@ Lean ─▶ C ─▶ wasm64 objects (the Node build, cached) ──┐
 ## Measurements
 
 By `scripts/ic/ic-ci.mjs` with PocketIC 16.1.0 on x64 Linux with Node 26.13.1
-(2026-12-22, `LASM_BUILD_JOBS=4`, not yet in CI, which keeps the same numbers in its
-`ic-results.json`).
+(the times on 2026-12-22, the sizes on 2026-12-24; `LASM_BUILD_JOBS=4`, not yet in
+CI, which keeps the same numbers in its `ic-results.json`).
 
 | Module | `main.wasm` | `main.wasm.gz` | Build |
 | --- | --- | --- | --- |
-| `examples/ic` | 466,485 bytes (0.44 MiB) | 125,197 | 8.4 s; unchanged 0.8 s |
-| The conformance fixture | 917,637 bytes (0.88 MiB) | 232,352 | 13.4 s |
-| … with `--wasm64`, right after it | 880,877 bytes (0.84 MiB) | 224,292 | 8.0 s |
+| `examples/ic` | 466,525 bytes (0.44 MiB) | 127,444 | 8.4 s; unchanged 0.8 s |
+| The conformance fixture | 917,836 bytes (0.88 MiB) | 232,898 | 13.4 s |
+| … with `--wasm64`, right after it | 881,048 bytes (0.84 MiB) | 225,423 | 8.0 s |
 
 Without the compact initializer wrappers, a canister that only greets would be
-594,227 bytes (147,880 compressed) instead of 453,393 (120,696).
+594,267 bytes (149,999 compressed) instead of 453,433 (123,061).
 
 **Instructions.** The fixture's start, up to the end of `main`, takes 3.5 million
 of the 300 billion that an installation may execute, and an update that does

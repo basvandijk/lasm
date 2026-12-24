@@ -40,10 +40,16 @@ export const icSources = [...hostSources, 'lasm_ic.h', 'ic0.h', 'ic-link.mjs', '
  * replica's own limit on the Wasm stack first. The module may use all of the heap that the
  * replica gives it: 4 GiB, or with 64-bit addresses (`wasm64`) 18 GiB at the end of 2026.
  * Then it declares no maximum, so that the replica's holds, and `maximumMiB` is what
- * mimalloc's page map covers: 35 bits. -O3, not -Oz: a canister pays for the instructions
- * it executes. `mimalloc`: as for the other targets whose memory is paid for (src/mimalloc,
- * issue #246). */
-export const icLinkSettings = wasm64 => Object.freeze({ stackMiB: 1, initialMiB: 4, optimize: '-O3',
+ * mimalloc's page map covers: 35 bits. `mimalloc`: as for the other targets whose memory is
+ * paid for (src/mimalloc, issue #246).
+ *
+ * `optimize`: -O3, not -Oz, since a canister pays for the instructions it executes. The limits
+ * are there because the replica refuses a module with a function that is too complex. By
+ * default wasm-opt inlines a function that has only one caller, whatever its size, and so makes
+ * such a function of many that are not. With them a function of more than 3000 expressions
+ * stays one, and nothing is inlined into a function that has grown to 100 kB. */
+export const icLinkSettings = wasm64 => Object.freeze({ stackMiB: 1, initialMiB: 4,
+  optimize: Object.freeze(['-O3', '--one-caller-inline-max-function-size=3000', '--inline-max-combined-binary-size=100000']),
   ...(wasm64 ? { addressBits: 64, maximumMiB: 32768, mimalloc: Object.freeze({ ...mimallocSettings, addressBits: 35 }) }
     : { addressBits: 32, maximumMiB: 4096, mimalloc: mimallocSettings }) });
 
@@ -144,7 +150,7 @@ export function linkIcProgram({ toolchain, nodeRuntime, edge, linkWork, out, set
   // calls a call's callbacks there; the export lasm_ic_callback stands for it until the end.
   const metadata = describeModule(readFileSync(described), settings);
   writeFileSync(lowered, keepExports(readFileSync(lowered), name => isEntry(name) || name === 'lasm_ic_callback'));
-  const wasmOptArgs = [...lowering, testUnoptimized() ? '-O0' : settings.optimize, ...strip, lowered, '-o', program];
+  const wasmOptArgs = [...lowering, ...(testUnoptimized() ? ['-O0'] : settings.optimize), ...strip, lowered, '-o', program];
   run('wasm-opt', wasmOptArgs);
   saveLinkEvidence('ic-wasm-opt', { 'in.wasm': lowered, 'out.wasm': program }, { mode: 'ic', args: wasmOptArgs.map(arg => arg === lowered ? '<in>' : arg === program ? '<out>' : arg) });
   const bytes = keepExports(readFileSync(program), isEntry);

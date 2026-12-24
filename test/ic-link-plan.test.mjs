@@ -88,7 +88,7 @@ test('the link compiles the host and the entry points, links the program\'s obje
     '--strip-eh', '--memory64-lowering', '--table64-lowering'];
   const strip = ['--strip-debug', '--strip-producers', '--strip-target-features'];
   assert.deepEqual(f.tools.calls('wasm-opt'), [[...lowering, '-O0', ...strip, join(f.out, 'lowered.wasm'), '-o', join(f.out, 'described.wasm')],
-    [...lowering, '-O3', ...strip, join(f.out, 'lowered.wasm'), '-o', program]]);
+    [...lowering, '-O3', '--one-caller-inline-max-function-size=3000', '--inline-max-combined-binary-size=100000', ...strip, join(f.out, 'lowered.wasm'), '-o', program]]);
   const entries = ['canister_init', 'canister_post_upgrade', 'canister_query greet'];
   assert.deepEqual(exportNames(readFileSync(join(f.out, 'described.wasm'))), [...entries, 'lasm_ic_callback', 'lasm_ic_describe', 'memory']);
   assert.deepEqual(exportNames(readFileSync(join(f.out, 'lowered.wasm'))), [...entries, 'lasm_ic_callback', 'memory'], 'the callbacks stay reachable while wasm-opt runs');
@@ -162,7 +162,7 @@ test('the exports come from the program\'s own objects; one without an entry poi
 test('LASM_TEST_UNOPTIMIZED runs only the lowering passes', { skip: !posix }, () => {
   const f = fixture();
   withEnvironment('LASM_TEST_UNOPTIMIZED', '1', () => linkIcProgram(f.options));
-  for (const args of f.tools.calls('wasm-opt')) assert.deepEqual(args.filter(arg => /^-O/.test(arg)), ['-O0']);
+  for (const args of f.tools.calls('wasm-opt')) assert.deepEqual(args.filter(arg => /^-O|inline/.test(arg)), ['-O0']);
 });
 
 test('LASM_TEST_LINK_EVIDENCE: the link with its map, and the optimizing wasm-opt step, are kept', { skip: !posix }, () => {
@@ -205,11 +205,11 @@ test('on Windows the wasm-ld arguments go through a response file', { skip: !pos
 });
 
 test('settings and the sources of the cache identity', () => {
-  const common = { stackMiB: 1, initialMiB: 4, optimize: '-O3' };
+  const common = { stackMiB: 1, initialMiB: 4, optimize: ['-O3', '--one-caller-inline-max-function-size=3000', '--inline-max-combined-binary-size=100000'] };
   assert.deepEqual(settings, { ...common, addressBits: 32, maximumMiB: 4096, mimalloc: { sliceKiB: 8, arenaMiB: 2 } });
   assert.deepEqual(wide, { ...common, addressBits: 64, maximumMiB: 32768, mimalloc: { sliceKiB: 8, arenaMiB: 2, addressBits: 35 } });
   assert.deepEqual(icLinkSettings(undefined), settings, 'without --wasm64');
-  for (const each of [settings, wide]) assert.ok(Object.isFrozen(each) && Object.isFrozen(each.mimalloc));
+  for (const each of [settings, wide]) assert.ok([each, each.optimize, each.mimalloc].every(Object.isFrozen));
   // Every file of src/ic but the one that writes the output, and what the link takes from elsewhere.
   assert.deepEqual(icSources.filter(file => !file.startsWith('../')).sort(), readdirSync(here).filter(file => file !== 'ic-build.mjs').sort());
   assert.deepEqual(icSources.filter(file => file.startsWith('../')), ['../../library/c/lasm_ic0_bindings.c', '../wasi/lower-atomics.mjs', '../edge/edge-initializers.mjs',
